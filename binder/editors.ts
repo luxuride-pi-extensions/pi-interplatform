@@ -132,3 +132,45 @@ export async function detectUnity(): Promise<EditorDetection> {
 	}
 	return NOT_FOUND;
 }
+
+/**
+ * Godot, detected the same way.
+ *
+ * `PI_GODOT_EDITOR` is the override the pi-godot extension itself honours, so a
+ * user who configured the editor once does not configure it twice. The flatpak
+ * probe comes before PATH because the flatpak build is not on PATH at all -- on
+ * this machine `godot` is absent and the editor is `org.godotengine.Godot`,
+ * which a `commandExists("godot")` probe reports as "not installed".
+ *
+ * `--version` is deliberately NOT run here: spawning the engine takes seconds,
+ * and detection answers "is it here and how do I reach it", never "does it
+ * work". A caller that needs the version gets it from a transfer's own report.
+ */
+export async function detectGodot(): Promise<EditorDetection> {
+	const env = process.env.PI_GODOT_EDITOR?.trim() || process.env.GODOT_PATH?.trim();
+	if (env) {
+		// The value may be a whole command line (`flatpak run org...Godot`), so
+		// only the first token is the thing that has to be runnable.
+		const command = env.split(/\s+/).filter(Boolean)[0] ?? "";
+		return (await isRunnable(command))
+			? { found: true, how: "$PI_GODOT_EDITOR", detail: env }
+			: { found: false, how: "$PI_GODOT_EDITOR (unrunnable)", detail: env };
+	}
+
+	const macApp = "/Applications/Godot.app/Contents/MacOS/Godot";
+	if (exists(macApp)) {
+		return { found: true, how: "macOS app bundle", detail: macApp };
+	}
+
+	const flatpak = await execCommand("flatpak", ["info", "--show-ref", "org.godotengine.Godot"], homedir(), {
+		timeout: 5_000,
+	});
+	if (flatpak.code === 0) {
+		return { found: true, how: "flatpak", detail: "org.godotengine.Godot" };
+	}
+
+	if (await commandExists("godot")) {
+		return { found: true, how: "PATH", detail: "godot" };
+	}
+	return NOT_FOUND;
+}

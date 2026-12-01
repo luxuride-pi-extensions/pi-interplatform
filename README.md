@@ -32,6 +32,38 @@ The `unity-blender-transfer` skill ships in `skills/` and is published through
 a `resources_discover` hook added to `index.ts`. Without that hook the
 directory is invisible to pi: the skill would exist on disk and never load.
 
+## Pairs
+
+The binder is becoming the hub for **inter-editor geometry**: Blender, Unity and
+Godot, in every direction. What is pair-specific is data, not code —
+[`binder/pairs.ts`](binder/pairs.ts) holds each editor's up axis and handedness
+and derives the corrections from them, so three pairs need three different
+answers instead of one answer repeated three times:
+
+```text
+Blender  +Z, right-handed
+Unity    +Y, left-handed
+Godot    +Y, right-handed
+
+blender -> unity    up axis + handedness
+blender -> godot    up axis only         (both right-handed)
+unity   -> godot    handedness only      (both Y-up)
+```
+
+A hub that flipped one axis for every target would be wrong for two of the
+three, and "wrong" here is a model that arrives inside-out or rotated 90°
+while the transfer reports success. The matrix is also where a pair's format
+default and its target-side requirements live: Godot is reached by glTF in both
+directions, and the Unity<->Godot pairs name the glTF package Unity needs, which
+is not installed by default.
+
+Status as of this commit: the matrix, `detectGodot()`, and the per-pair axis
+reasoning are in place and tested. The transfer tools still expose the two
+original directions; wiring the remaining pairs through `interconnect_transfer`
+is the next step, and so is the rename itself: the package name, the repo name and
+manager-core's install name (`unity-blender`) have to move together, because a
+consumer that resolves a stale install name silently loads nothing.
+
 ## Install
 
 ```bash
