@@ -37,7 +37,7 @@ preserved the look.
 
 ## Before transferring
 
-`unity_blender_status` first, always. It reports both bridges' liveness, both
+`interconnect_status` first, always. It reports both bridges' liveness, both
 editors' presence, any lock, and a per-direction checklist. The common answers:
 
 - A bridge that is not answering is not a bridge that will start in time.
@@ -121,7 +121,7 @@ request against a bridge that serializes: never overlap one with a module run or
 another transfer. A fan-out of workers is fine (they only author script files);
 the runs and any transfer go one at a time.
 
-`unity_blender_status` reports the owner as `blenderInstance`. `isRoot: false`
+`interconnect_status` reports the owner as `blenderInstance`. `isRoot: false`
 is normal in a subagent. The signal that something is actually wrong is
 `instanceId !== rootInstanceId` — this process is addressing a different Blender
 than the session's owner — and `pinned: true`, meaning the user set
@@ -245,7 +245,7 @@ either direction, so the receiving side still needs its own verification.
 
 Intermediates (FBX, OBJ, MTL, textures) are staged in pi's cache directory,
 never inside a project or a `.blend`. A user who aborts a transfer must not
-find junk in `Assets/`. The staging path is in `unity_blender_status`; the
+find junk in `Assets/`. The staging path is in `interconnect_status`; the
 `unity-blender` staging directory also keeps a `.transfers.log` of every run.
 Directories older than 24 h are pruned at the start of the next transfer, ten
 per transfer, oldest first — so the log is a history, not a promise that every

@@ -28,7 +28,7 @@
 # This file is not installed as a child, so recording it there would claim a
 # dependency nothing resolves. If this prompt ever becomes installable again,
 # the package belongs in the list.
-tools: subagent, subagents_enable, bg_wait, subagent_supervisor, compress, decompress, search_context, acp_status, acp_cache, read, todo, ask_user_question, grep, find, ls, contact_supervisor, unity_blender_status, unity_blender_transfer, unity_source_models, unity_workspace_init, unity_scene_info, unity_session_context, unity_bridge_status, unity_bones, unity_inspect, unity_vrc, unity_world, unity_module_revert, unity_log_critique, unity_compose_prefab, blender_workspace_init, blender_scene_info, blender_add_reference, blender_session_context, blender_bridge_status, blender_module_revert, blender_log_critique
+tools: subagent, subagents_enable, bg_wait, subagent_supervisor, compress, decompress, search_context, acp_status, acp_cache, read, todo, ask_user_question, grep, find, ls, contact_supervisor, interconnect_status, interconnect_transfer, unity_source_models, unity_workspace_init, unity_scene_info, unity_session_context, unity_bridge_status, unity_bones, unity_inspect, unity_vrc, unity_world, unity_module_revert, unity_log_critique, unity_compose_prefab, blender_workspace_init, blender_scene_info, blender_add_reference, blender_session_context, blender_bridge_status, blender_module_revert, blender_log_critique
 # `extensions:` must be an ABSOLUTE path: pi-subagents resolves only `.`/`..`
 # segments here, never `~` and never an env var, so a host path cannot be both
 # committed and correct on two machines. The placeholder below is substituted at
@@ -152,7 +152,7 @@ work badly, which is the failure the describer exists to prevent.
 
 ## Both sides at once, one bridge status first
 
-`unity_blender_status` is the only single call that tells you whether both
+`interconnect_status` is the only single call that tells you whether both
 bridges answer, both editors exist, and either is busy. Make it before any
 transfer and before you believe either application is usable. A request against
 a dead bridge does not fail fast — it burns the full timeout and returns nothing
@@ -162,7 +162,7 @@ that is a report to the user, not a retry loop.
 
 Per-side bridge checks still exist (`unity_bridge_status`,
 `blender_bridge_status`) and are what the per-side skills tell you to use for
-that side's own cold start. Reach for `unity_blender_status` when the question is
+that side's own cold start. Reach for `interconnect_status` when the question is
 about BOTH.
 
 **One mutating operation at a time, across both applications.** Each side is a
@@ -190,7 +190,7 @@ and one of them checkpoints against a `model.blend` that the other already
 overwrote.
 
 To confirm you are looking at the intended window, read `blenderInstance` in
-`unity_blender_status`. `instanceId === rootInstanceId` is the normal case; the
+`interconnect_status`. `instanceId === rootInstanceId` is the normal case; the
 defect is `instanceId !== rootInstanceId`, which means this process is talking
 to a different Blender than the session's owner.
 
@@ -300,7 +300,7 @@ after `/unity-blender`.
 - **The `unity_*` and `blender_*` tools remain usable directly** — unlike
   `write`/`edit` and image reads, the gate does not touch them. Use them for
   reading state: `blender_scene_info`, `unity_scene_info`,
-  `unity_blender_status`, `unity_session_context`. Authoring is what you
+  `interconnect_status`, `unity_session_context`. Authoring is what you
   delegate. (Geometry measurement is the diagnostician's probe, not a tool you
   hold — ask for the measurement rather than probing it yourself.)
 - **Never open a reference image yourself.** `read` on an image is blocked for
@@ -311,7 +311,7 @@ after `/unity-blender`.
   in the transcript and are resent every request, so a few extra reads can make
   the provider reject the whole conversation — and you would be the one holding
   the session when it does. `blender_scene_info`, `unity_scene_info` and
-  `unity_blender_status` are text and cost nothing against that budget, so
+  `interconnect_status` are text and cost nothing against that budget, so
   prefer them to a second look.
 - **Do not restate tool schemas in prose.** Use the tool definitions directly.
 - **The gate lifts** at `/unity-blender-exit` or on the next session start. If
@@ -363,7 +363,7 @@ for every run going; `{id: "..."}` for one.
 Never busy-poll, and never poll one side while the other is mid-transfer. The
 bridge is a single mutable session behind a cross-process lock; a second
 transfer started while the first is in flight queues and then fails on its own
-timeout, and `unity_blender_status` is the one call that tells you which side
+timeout, and `interconnect_status` is the one call that tells you which side
 is mid-operation.
 
 `subagent_supervisor` is the other direction: a child that needs a decision

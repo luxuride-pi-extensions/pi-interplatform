@@ -24,7 +24,8 @@
     "test": "node test/parse-summary.mjs && node test/manager-prompt.mjs && node --test \"test/*.test.mjs\"",
     "test:scripts": "node --test \"test/binder-scripts.test.mjs\"",
     "test:unit": "node test/parse-summary.mjs && node test/manager-prompt.mjs && node --test \"test/registration.test.mjs\"",
-    "install:agents": "node scripts/install-agents.mjs"
+    "install:agents": "node scripts/install-agents.mjs",
+    "test:godot-live": "node --test test/godot-live.mjs"
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "^0.99.1",
@@ -41,5 +42,8 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/luxuride-pi-extensions/pi-unity-blender.git"
+  },
+  "dependencies": {
+    "install": "^0.13.0"
   }
 }

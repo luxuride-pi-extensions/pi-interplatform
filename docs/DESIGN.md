@@ -11,7 +11,7 @@ Both applications open, with their pi bridges loaded. That means:
 - `pi-blender` installed and the `.blend` open in Blender
 - `pi-unity-vrchat` installed and a project open in Unity
 
-Neither is a dependency of this extension. Call `unity_blender_status` first —
+Neither is a dependency of this extension. Call `interconnect_status` first —
 it reports every unmet precondition at once, so you learn about the missing
 Editor *now* rather than after a two-minute cold start.
 
@@ -23,8 +23,8 @@ Editor *now* rather than after a two-minute cold start.
 
 or drive the tools directly:
 
-- `unity_blender_transfer` — do the transfer
-- `unity_blender_status` — who is alive, who is locked, what is missing
+- `interconnect_transfer` — do the transfer
+- `interconnect_status` — who is alive, who is locked, what is missing
 
 ---
 
@@ -79,7 +79,7 @@ version where an OBJ import cannot recover Unity's GameObject names (its OBJ
 importer has no equivalent of 4.x's `use_split_groups`), so they fall back to
 the file name there.
 
-Always verify materials on the receiving side. `unity_blender_transfer` returns a
+Always verify materials on the receiving side. `interconnect_transfer` returns a
 `notes` array saying so in as many words; the counts in the result are the
 format's opinion of what fit, not proof it looks right.
 
@@ -121,7 +121,7 @@ located the same way its own extension locates it for launching:
 | Blender | `$BLENDER_PATH` → macOS app bundle → `flatpak info --show-ref org.blender.Blender` → `PATH` |
 | Unity | `$UNITY_PATH` → macOS Hub → `$UNITY_HUB_PATH/Editor/<version>/Editor/Unity`, newest first → `PATH` |
 
-`unity_blender_status` reports which route matched, so a "found" you did not
+`interconnect_status` reports which route matched, so a "found" you did not
 expect is explainable. A **not found** result is informational only: both legs
 run inside an already-open application, so a detected binary matters just for
 headless or CLI use. Detection never launches anything.
@@ -226,7 +226,7 @@ things hold that together, and none of them is the manager behaving itself:
    instead of the instance dir and reported the bridge dead while Blender was up
    one level down. Load order alone could cause it.
 
-`unity_blender_status` reports the owner as `blenderInstance`:
+`interconnect_status` reports the owner as `blenderInstance`:
 
 ```json
 "blenderInstance": {

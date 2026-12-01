@@ -1,21 +1,25 @@
 # pi-unity-blender
 
-The binder: moves meshes and materials between a **live Blender session** and a
-**live Unity Editor**.
+The interconnect: moves meshes and materials between **Blender**, **Unity** and
+**Godot** — Blender and Unity through their live pi bridges, Godot by running its
+engine headlessly over the project.
 
 ## Tools
 
-The binder registers two tools; detail, transfer mechanics and the failure
-modes live in [docs/DESIGN.md](docs/DESIGN.md).
+Four tools, two names each: the hub names and the pre-hub aliases (kept so
+prompts written against them keep working). Detail, transfer mechanics and the
+failure modes live in [docs/DESIGN.md](docs/DESIGN.md).
 
 | Tool | What it does |
 |---|---|
-| `unity_blender_status` | report both bridges: alive/busy/locked on each side |
-| `unity_blender_transfer` | move geometry/materials between live Blender and Unity (one direction per call) |
+| `interconnect_status` | who is reachable (both bridges plus the Godot engine and project), what each side has open, which pairs this build can carry, what is missing |
+| `interconnect_transfer` | move geometry/materials between any two of Blender, Unity and Godot — one pair per call |
+| `unity_blender_status` | deprecated alias of `interconnect_status` |
+| `unity_blender_transfer` | deprecated alias of `interconnect_transfer`, restricted to the Blender<->Unity pair |
 
 The `/unity-blender` command engages the cross-application manager
 (`unity-blender-manager`), which routes to per-side skills and to
-`unity_blender_transfer`. It is a sibling top-level manager, not a parent of
+`interconnect_transfer`. It is a sibling top-level manager, not a parent of
 the per-side managers: it holds all three extensions on its `extensions:`
 line, owns both build loops as well as what crosses between them, and is the
 manager to reach when a task touches both applications or moves geometry
@@ -23,7 +27,7 @@ between them. The prompt deliberately contains no build procedure — it routes
 to the per-side skills (`unity-live-state`, `blender-modules`, `unity-csharp`,
 …) and to the `unity-blender-transfer` skill, which carry the loops and the
 failure modes. What stays in the prompt is what no single skill can own: the
-two-applications-at-once rules — one `unity_blender_status` first, one
+two-applications-at-once rules — one `interconnect_status` first, one
 mutating operation at a time across BOTH bridges, a transfer is a step inside
 a build rather than a separate task, and the manager never authors or eyeballs
 anything.
@@ -57,10 +61,24 @@ default and its target-side requirements live: Godot is reached by glTF in both
 directions, and the Unity<->Godot pairs name the glTF package Unity needs, which
 is not installed by default.
 
-Status as of this commit: the matrix, `detectGodot()`, and the per-pair axis
-reasoning are in place and tested. The transfer tools still expose the two
-original directions; wiring the remaining pairs through `interconnect_transfer`
-is the next step, and so is the rename itself: the package name, the repo name and
+What each pair can actually do today, stated per half rather than per pair,
+because the halves are independent:
+
+| Pair | Godot half | Far half |
+|---|---|---|
+| godot -> blender | export to `.glb` (verified against a real engine) | **missing**: pi-blender-bridge has no glTF import request |
+| blender -> godot | import `.glb`/`.gltf` to `res://pi_import/<name>.tscn` (verified) | **missing**: pi-blender-bridge exports FBX only |
+| godot -> unity | export to `.glb` (verified) | **missing**: the Unity bridge has no glTF request; Unity needs a glTF package |
+| unity -> godot | import (verified) | **missing**: the Unity bridge exports FBX/OBJ |
+| blender <-> unity | — | complete (FBX / source-model / OBJ) |
+
+A Godot-source transfer still exports and still reports the artifact path, then
+says what did not import it. A transfer INTO Godot takes `sourcePath`, so a
+`.glb` you exported yourself reaches Godot without the source application
+running at all. Both are deliberate: a half transfer that reports success is
+worse than a refusal that hands you the file it produced.
+
+Still to do: the rename itself. The package name, the repo name and
 manager-core's install name (`unity-blender`) have to move together, because a
 consumer that resolves a stale install name silently loads nothing.
 

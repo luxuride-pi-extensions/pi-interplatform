@@ -72,15 +72,20 @@ function recordingPi() {
 }
 
 describe("the extension's registration", () => {
-	test("registers exactly the two tools the README documents, with a schema each", async () => {
+	test("registers the hub tools and the two legacy aliases, with a schema each", async () => {
 		const { default: unityBlender } = await loadTs("index.ts");
 		const recorder = recordingPi();
 		unityBlender(recorder.api);
 
 		assert.deepEqual(
 			[...recorder.tools.keys()].sort(),
-			["unity_blender_status", "unity_blender_transfer"],
-			"the registered tool set changed; the README table and the manager prompt name these two",
+			[
+				"interconnect_status",
+				"interconnect_transfer",
+				"unity_blender_status",
+				"unity_blender_transfer",
+			],
+			"the registered tool set changed; the README table and the prompts name these",
 		);
 		for (const tool of recorder.tools.values()) {
 			assert.ok(tool.label, `${tool.name} has no label`);
@@ -93,7 +98,30 @@ describe("the extension's registration", () => {
 		}
 	});
 
-	test("the transfer tool asks for the parameters the transfer actually needs", async () => {
+	test("the hub transfer tool takes two editors and the pair's own options", async () => {
+		const { default: unityBlender } = await loadTs("index.ts");
+		const recorder = recordingPi();
+		unityBlender(recorder.api);
+
+		const schema = recorder.tools.get("interconnect_transfer").parameters;
+		const properties = schema.properties ?? {};
+		const editors = (key) => properties[key]?.anyOf?.map((s) => s.const) ?? [properties[key]?.const];
+		assert.deepEqual(editors("source"), ["blender", "unity", "godot"], "source must name every editor");
+		assert.deepEqual(editors("target"), ["blender", "unity", "godot"], "target must name every editor");
+		assert.deepEqual(
+			properties.format?.anyOf?.map((s) => s.const) ?? [properties.format?.const],
+			["gltf", "glb", "fbx", "obj"],
+			"the format union changed and a caller can no longer pick one",
+		);
+		assert.deepEqual([...(schema.required ?? [])].sort(), ["source", "target"], "only the pair is required");
+		// The Godot-side parameters exist: without them a Godot pair cannot be
+		// reached at all, since there is no live session to read a path from.
+		for (const name of ["sourcePath", "outPath", "scenePath", "nodePaths", "godotProject"]) {
+			assert.ok(properties[name], `the hub transfer tool no longer accepts ${name}`);
+		}
+	});
+
+	test("the legacy alias still takes a direction and the options it documented", async () => {
 		const { default: unityBlender } = await loadTs("index.ts");
 		const recorder = recordingPi();
 		unityBlender(recorder.api);
@@ -123,7 +151,10 @@ describe("the extension's registration", () => {
 		unityBlender(recorder.api);
 
 		const prompt = readFileSync(join(import.meta.dirname, "..", "agents", "unity-blender-manager.md"), "utf8");
-		const named = [...prompt.matchAll(/\bunity_blender_[a-z_]+/g)].map((m) => m[0]);
+		// Both families: the hub names AND the aliases, since a prompt may name
+		// either and a rename that leaves the prompt behind is the rot this test
+		// exists for.
+		const named = [...prompt.matchAll(/\b(?:unity_blender|interconnect)_[a-z_]+/g)].map((m) => m[0]);
 		assert.ok(named.length > 0, "the manager prompt names no tool at all");
 		for (const name of new Set(named)) {
 			assert.ok(recorder.tools.has(name), `the manager prompt names ${name}, which is not registered`);

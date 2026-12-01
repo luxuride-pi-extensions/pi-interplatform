@@ -15,7 +15,8 @@
  * both applications to be running with their bridges loaded.
  */
 
-import { extname } from "node:path";
+import { existsSync } from "node:fs";
+import { basename, extname, join, resolve } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -29,7 +30,24 @@ import {
 } from "./config.js";
 import { readBridgeLock, isBridgeAlive } from "./binder/bridge.js";
 import { loadManagerCore } from "./manager-core.js";
-import { detectBlender, detectUnity } from "./binder/editors.js";
+import { detectBlender, detectGodot, detectUnity } from "./binder/editors.js";
+import {
+	DEFAULT_IMPORT_DIR,
+	findGodotProject,
+	godotExportGltf,
+	godotImportGltf,
+	readMainScene,
+	resolveGodotArgv,
+} from "./binder/godot.js";
+import {
+	PAIRS,
+	describeMatrix,
+	isEditorId,
+	pairKey,
+	resolvePair,
+	type TransferFormat,
+	type TransferPair,
+} from "./binder/pairs.js";
 import {
 	checkTransferPreconditions,
 	describeTransferScope,
@@ -171,6 +189,8 @@ const managerMode = core.createManagerMode({
 		// decide what to transfer. `unity_source_models` is included because
 		// choosing between the source file and a re-exported OBJ is this
 		// session's judgement, not a worker's.
+		"interconnect_status",
+		"interconnect_transfer",
 		"unity_blender_status",
 		"unity_blender_transfer",
 		"unity_source_models",
@@ -304,249 +324,557 @@ const unityBlenderGuidance = [
 // because the invented command context had no `ui`. The dependency is already
 // in devDependencies, and pi-blender imports it the same way.
 /**
- * The unity_blender_* family, registered inert and declared to the model only
- * when this session shows it needs them: /unity-blender engage, or a first
- * call. See pi-manager-core's lazy-tools for the mechanism.
+ * The transfer tool, driven by the pair matrix.
+ *
+ * There used to be two hard-coded directions here, and each carried its own
+ * copy of the reasoning about what crosses: FBX out of Blender, the source
+ * model file back out of Unity, and an axis flip mentioned in both places. That
+ * shape cannot hold a third editor without a third and a fourth branch, and the
+ * axis arithmetic in those branches is exactly the part that must not be
+ * restated -- see `binder/pairs.ts`, which derives it from the two editors'
+ * up axes and handedness.
+ *
+ * So a call now names two editors and the matrix answers what that pair means:
+ * the format, the corrections, and whether the pair is implemented end to end.
+ * The pair-specific EXECUTION still lives where it belongs -- `transfer.ts` for
+ * the Blender and Unity legs, `godot.ts` for the Godot half -- but the decision
+ * about what a pair is does not.
+ *
+ * Godot is the honest asymmetry in this matrix: its leg is a headless engine
+ * run over a file, not a bridge exchange, so the Godot half of every pair
+ * works today while three of the four far halves do not. Those pairs REFUSE
+ * with the artifact path in hand rather than pretending, and `describeGap`
+ * says which request is missing and where it would have to be added.
  */
-const LAZY_UNITY_BLENDER_TOOL_NAMES = [
-	"unity_blender_transfer",
-	"unity_blender_status",
-];
+const INTERCONNECT_TOOL_NAMES = ["interconnect_transfer", "interconnect_status"] as const;
+const LEGACY_TOOL_NAMES = ["unity_blender_transfer", "unity_blender_status"] as const;
+/**
+ * All four registrations are lazy: a session that never mentions an editor
+ * should not carry four tool descriptions in its context. See pi-manager-core's
+ * lazy-tools for the mechanism.
+ */
+const LAZY_UNITY_BLENDER_TOOL_NAMES = [...INTERCONNECT_TOOL_NAMES, ...LEGACY_TOOL_NAMES];
 
 const lazyTools = core.createLazyToolGate({
 	toolNames: LAZY_UNITY_BLENDER_TOOL_NAMES,
 	isEngaged: () => managerMode.isEngaged(),
 });
 
+/** The parameters a transfer accepts, as one list reused by both tool names. */
+const TRANSFER_KEYS = [
+	"source",
+	"target",
+	"direction",
+	"format",
+	"objectNames",
+	"destination",
+	"name",
+	"collectionName",
+	"flipUpAxis",
+	"saveAfter",
+	"preferSourceModels",
+	"sourcePath",
+	"outPath",
+	"scenePath",
+	"nodePaths",
+	"godotProject",
+] as const;
+
+interface TransferParams {
+	source?: string;
+	target?: string;
+	/** Legacy shorthand for a pair. Rejected when `source`/`target` are also given. */
+	direction?: string;
+	format?: string;
+	objectNames?: string[];
+	destination?: string;
+	name?: string;
+	collectionName?: string;
+	flipUpAxis?: boolean;
+	saveAfter?: boolean;
+	preferSourceModels?: boolean;
+	/** target godot: import this existing file instead of asking the source editor to export one. */
+	sourcePath?: string;
+	/** source godot: write the exported glTF here instead of the staging dir. */
+	outPath?: string;
+	/** source godot: which scene to export. Defaults to project.godot's run/main_scene. */
+	scenePath?: string;
+	/** source godot: node paths (or bare names) inside that scene. */
+	nodePaths?: string[];
+	/** The Godot project, when it is not the nearest project.godot above the cwd. */
+	godotProject?: string;
+}
+
+const OPTIONAL_PARAMETERS = {
+	objectNames: Type.Optional(
+		Type.Array(Type.String(), {
+			description:
+				"Limit the transfer to these objects: Blender object names when Blender is the source, GameObject " +
+				"names when Unity is the source, node paths inside the scene when Godot is the source. Omit to use " +
+				"the source application's current selection; when nothing is selected there, every mesh root is " +
+				"exported and the result says so.",
+		}),
+	),
+	destination: Type.Optional(
+		Type.String({
+			description: "Unity as target only: folder inside Assets/ to import into, e.g. \"Assets/Art/Vehicles\".",
+		}),
+	),
+	name: Type.Optional(
+		Type.String({
+			description: "Unity as target only: name for the resulting prefab. Defaults to the file name.",
+		}),
+	),
+	collectionName: Type.Optional(
+		Type.String({
+			description:
+				"Blender as target only: name of the Blender collection to gather the import under. Defaults to " +
+				"\"Pi_Imported\".",
+		}),
+	),
+	flipUpAxis: Type.Optional(
+		Type.Boolean({
+			description:
+				"Blender as target only: mirror the Y axis on import, so Y-up geometry sits sensibly in Blender's " +
+				"Z-up space. Baked into the mesh -- vertices, normals and winding together -- rather than left as a " +
+				"negative object scale, which Blender does not carry normals or winding through. Does NOT apply to " +
+				"source model files (FBX is Y-up like Unity). Defaults to true.",
+		}),
+	),
+	preferSourceModels: Type.Optional(
+		Type.Boolean({
+			description:
+				"Blender as target only: default true. Hand over the source model file Unity imported instead of " +
+				"re-exporting OBJ. Set false to force OBJ, the only option for meshes with no source file.",
+		}),
+	),
+	saveAfter: Type.Optional(
+		Type.Boolean({
+			description: "Save the .blend after a transfer that ends in Blender. Defaults to true.",
+		}),
+	),
+	sourcePath: Type.Optional(
+		Type.String({
+			description:
+				"Godot as target only: import THIS existing .glb/.gltf instead of asking the source editor to " +
+				"export one. This is the way to reach Godot without the source application running, and it is what " +
+				"you use while the source editor has no glTF export request.",
+		}),
+	),
+	outPath: Type.Optional(
+		Type.String({
+			description:
+				"Godot as source only: write the exported glTF here. Defaults to a file in the staging cache, which " +
+				"is reported in the result either way -- so an export that cannot be imported on the far side still " +
+				"leaves you a usable artifact.",
+		}),
+	),
+	scenePath: Type.Optional(
+		Type.String({
+			description:
+				"Godot as source only: which scene to export, as res://main.tscn or a path relative to the project. " +
+				"Defaults to the project's run/main_scene.",
+		}),
+	),
+	nodePaths: Type.Optional(
+		Type.Array(Type.String(), {
+			description:
+				"Godot as source only: node paths inside that scene to export, e.g. [\"Body/Head\"]. A bare name is " +
+				"accepted when it is unique. Omit to export the whole scene.",
+		}),
+	),
+	godotProject: Type.Optional(
+		Type.String({
+			description:
+				"The Godot project to use when Godot is either side. Defaults to the nearest project.godot above the " +
+				"working directory, then $PI_GODOT_PROJECT.",
+		}),
+	),
+};
+
+const INTERCONNECT_TRANSFER_DESCRIPTION =
+	"Move meshes and materials between two of Blender, Unity and Godot. Blender and Unity are reached through " +
+	"their live pi bridges; Godot is reached by running its engine headlessly over the project, so the Godot half " +
+	"of a pair works whether or not an editor is open. Each pair has its own exchange format and its own axis " +
+	"correction -- Blender is Z-up/right-handed, Unity Y-up/left-handed, Godot Y-up/right-handed, so Blender<->Unity " +
+	"corrects the up axis and the handedness, Blender<->Godot only the up axis, and Unity<->Godot only the " +
+	"handedness. The result names what crossed, in counts, and says what did not. A pair that is only implemented on " +
+	"one side REFUSES rather than half-transferring, and the refusal names the exported file and the missing " +
+	"capability. Call interconnect_status first instead of discovering a cold-start delay mid-transfer.";
+
+const LEGACY_TRANSFER_DESCRIPTION =
+	"Deprecated alias of interconnect_transfer for the Blender<->Unity pair, kept so prompts written against " +
+	"unity_blender_transfer keep working. It accepts `direction` instead of `source`/`target` and nothing else " +
+	"changes: Blender -> Unity exports FBX from Blender and imports it as a prefab in the Unity project; Unity -> " +
+	"Blender hands over the source model file Unity itself imported (an .fbx under Assets/), falling back to OBJ for " +
+	"meshes with no source file. New work should call interconnect_transfer.";
+
+/** Which far side lacks which request, said precisely enough to act on. */
+function describeGap(pair: TransferPair, artifactPath: string): string {
+	const artifact = `The glTF artifact is at ${artifactPath}.`;
+	if (pair.target === "blender") {
+		return (
+			`${artifact} Nothing imported it: the Blender side of this package (pi-blender-bridge) implements ` +
+			`export_fbx, import_fbx and import_obj, and has no glTF import request yet, so there is no bridge call ` +
+			`that could put a .glb into the open .blend. Import it in Blender with File > Import > glTF 2.0, or add ` +
+			`an import_gltf script and request to pi-blender-bridge.`
+		);
+	}
+	if (pair.target === "unity") {
+		return (
+			`${artifact} Nothing imported it: the Unity bridge imports FBX and OBJ and has no glTF request, and Unity ` +
+			`only reads glTF through a package the project has to install (com.unity.cloud.gltfast or equivalent). ` +
+			`Install such a package and import the file, or convert it to FBX first.`
+		);
+	}
+	return `${artifact} The far side has no glTF request.`;
+}
+
+/** Which source editor lacks the export a Godot target needs. */
+function describeMissingExport(pair: TransferPair): string {
+	if (pair.source === "blender") {
+		return (
+			`Getting ${pair.source} geometry into Godot needs a glTF file, and the Blender side of this package has no ` +
+			`glTF export request yet -- pi-blender-bridge ships export_fbx only. Either pass sourcePath with a .glb you ` +
+			`exported from Blender's own File > Export > glTF 2.0, or add an export_gltf script and request to ` +
+			`pi-blender-bridge.`
+		);
+	}
+	return (
+		`Getting ${pair.source} geometry into Godot needs a glTF file, and the Unity side of this package exports FBX ` +
+		`and OBJ, not glTF -- Unity only writes glTF through a package the project has to install ` +
+		`(com.unity.cloud.gltfast or equivalent). Either pass sourcePath with a .glb you exported from Unity, or ` +
+		`convert the FBX to glTF first.`
+	);
+}
+
+/** A default destination for a Godot export, inside the staging cache. */
+function godotStagingPath(label: string): string {
+	const stamped = new Date().toISOString().replace(/[:.]/g, "-");
+	const safe = label.replace(/[^A-Za-z0-9_.-]/g, "_").replace(/_+/g, "_").slice(0, 60) || "export";
+	return join(getStagingDir(), "godot", `${safe}-${stamped}.glb`);
+}
+
+function readCwd(ctx: unknown): string {
+	const cwd = (ctx as { cwd?: unknown } | undefined)?.cwd;
+	return typeof cwd === "string" && cwd.length > 0 ? cwd : process.cwd();
+}
+
+/** The pair a call asks for, with the legacy `direction` shorthand translated. */
+function pairFromTransferParams(params: TransferParams): TransferPair {
+	let source = params.source;
+	let target = params.target;
+	if (typeof params.direction === "string") {
+		if (source !== undefined || target !== undefined) {
+			throw new Error(
+				`Pass either "direction" or "source" + "target", not both -- they can disagree, and then the transfer ` +
+					`does something other than what was asked.`,
+			);
+		}
+		// Validated as a whole rather than split and hoped over: "blender-2-unity"
+		// would otherwise become source "blender-2", which fails with an "unknown
+		// editor" message that hides the actual mistake.
+		if (!isTransferDirection(params.direction)) {
+			throw new Error(
+				`Unknown transfer direction ${JSON.stringify(params.direction)}. Use ${TRANSFER_DIRECTIONS.join(" or ")}, ` +
+					`or name the two editors as source and target.`,
+			);
+		}
+		const [from, to] = params.direction.split("-to-");
+		source = from;
+		target = to;
+	}
+	if (typeof source !== "string" || typeof target !== "string") {
+		throw new Error(
+			`A transfer needs "source" and "target" editors. Use source: "blender" | "unity" | "godot" and the same ` +
+				`for target, e.g. {source: "blender", target: "godot"}. "direction" still works as ` +
+				`"blender-to-unity" | "unity-to-blender".`,
+		);
+	}
+	if (!isEditorId(source)) {
+		throw new Error(`Unknown source editor ${JSON.stringify(source)}. Known: ${PAIRS.join(", ")}.`);
+	}
+	if (!isEditorId(target)) {
+		throw new Error(`Unknown target editor ${JSON.stringify(target)}. Known: ${PAIRS.join(", ")}.`);
+	}
+	const format = params.format;
+	if (format !== undefined && !["gltf", "glb", "fbx", "obj"].includes(format)) {
+		throw new Error(`Unknown format ${JSON.stringify(format)}. Use gltf, glb, fbx or obj.`);
+	}
+	return resolvePair(source, target, format as TransferFormat | undefined);
+}
+
+/** The Godot project a Godot-sided pair works in, or a message that says how to name one. */
+function godotProjectFor(params: TransferParams, cwd: string): string {
+	if (params.godotProject) {
+		const explicit = resolve(cwd, params.godotProject);
+		if (!existsSync(join(explicit, "project.godot"))) {
+			throw new Error(`${explicit} has no project.godot, so it is not a Godot project.`);
+		}
+		return explicit;
+	}
+	const found = findGodotProject(cwd);
+	if (found && existsSync(join(found.projectPath, "project.godot"))) return found.projectPath;
+	throw new Error(
+		`No Godot project found: ${cwd} is not inside one and $PI_GODOT_PROJECT is unset. Pass "godotProject" with ` +
+			`the directory holding project.godot.`,
+	);
+}
+
+interface TransferOutcome {
+	details: Record<string, unknown>;
+	text: string;
+}
+
+/** Godot as the source: export the scene, then hand the artifact to the far side. */
+async function transferFromGodot(
+	pair: TransferPair,
+	params: TransferParams,
+	cwd: string,
+	signal?: AbortSignal,
+): Promise<TransferOutcome> {
+	const projectPath = godotProjectFor(params, cwd);
+	const scenePath = params.scenePath ?? readMainScene(projectPath);
+	if (!scenePath) {
+		throw new Error(
+			`${projectPath}/project.godot names no run/main_scene, so there is no scene to export by default. Pass ` +
+				`"scenePath", e.g. res://main.tscn.`,
+		);
+	}
+	const outPath = params.outPath ? resolve(cwd, params.outPath) : godotStagingPath(basename(scenePath, extname(scenePath)));
+	const exported = await godotExportGltf({
+		projectPath,
+		scenePath,
+		nodePaths: params.nodePaths,
+		outPath,
+		...(signal ? { signal } : {}),
+	});
+	const details = {
+		pair: pairKey(pair.source, pair.target),
+		format: pair.format,
+		corrections: pair.corrections,
+		axisNote: pair.axisNote,
+		godotProject: projectPath,
+		scenePath,
+		export: exported,
+		requirements: pair.requirements,
+	};
+	// The far half of every Godot-source pair is unimplemented today. Saying so
+	// WITH the path to the artifact is the difference between a refusal a user
+	// can act on and a refusal that loses work that already succeeded.
+	const gap = describeGap(pair, exported.outPath);
+	return {
+		details: { ...details, notes: [...exported.notes, gap] },
+		text: `Exported ${scenePath} to ${exported.outPath} (${exported.meshes} mesh(es), ${exported.bytes} bytes).\n\n${gap}`,
+	};
+}
+
+/** Godot as the target: import an artifact into the project as a scene. */
+async function transferIntoGodot(
+	pair: TransferPair,
+	params: TransferParams,
+	cwd: string,
+	_signal?: AbortSignal,
+): Promise<TransferOutcome> {
+	const projectPath = godotProjectFor(params, cwd);
+	if (!params.sourcePath) {
+		// Refusing here is the whole point: without a glTF file there is nothing
+		// the Godot side could import, and pretending otherwise would end in a
+		// half-transfer that reports success.
+		throw new Error(
+			`${describeMissingExport(pair)}\n\nThe Godot side is ready: it imports a .glb/.gltf into ` +
+				`res://${DEFAULT_IMPORT_DIR}/ as a packed scene.`,
+		);
+	}
+	const imported = await godotImportGltf({
+		projectPath,
+		sourcePath: resolve(cwd, params.sourcePath),
+		...(params.name ? { baseName: params.name } : {}),
+		...(params.destination ? { importDir: params.destination } : {}),
+	});
+	const details = {
+		pair: pairKey(pair.source, pair.target),
+		format: pair.format,
+		corrections: pair.corrections,
+		axisNote: pair.axisNote,
+		godotProject: projectPath,
+		import: imported,
+		requirements: pair.requirements,
+	};
+	return {
+		details: { ...details, notes: [...pair.requirements, ...imported.notes] },
+		text: `Imported ${params.sourcePath} into ${imported.targetResPath} (${imported.meshes} mesh(es)).`,
+	};
+}
+
+/** The Blender<->Unity pair: the legs that already existed, unchanged. */
+async function transferBlenderUnity(
+	pair: TransferPair,
+	params: TransferParams,
+	signal?: AbortSignal,
+): Promise<TransferOutcome> {
+	const direction: TransferDirection =
+		pair.source === "blender" ? "blender-to-unity" : "unity-to-blender";
+	if (params.format !== undefined && params.format !== "fbx" && params.format !== "obj") {
+		throw new Error(
+			`The Blender<->Unity pair crosses as FBX or OBJ, not ${params.format}. Both are already exchange formats ` +
+				`that need no converter on either side; pick one of those.`,
+		);
+	}
+	const preconditions = await checkTransferPreconditions(direction);
+	// Hard failures only: a missing CLI binary is a note, because both legs run
+	// inside an already-open application.
+	const hardProblems = preconditions.problems.filter((problem) => !problem.startsWith("Note:"));
+	if (hardProblems.length > 0) {
+		throw new Error(
+			`The transfer cannot start yet:\n- ${hardProblems.join("\n- ")}\nRun interconnect_status for the full picture.`,
+		);
+	}
+	if (signal?.aborted) {
+		throw new Error("The transfer was aborted before it started.");
+	}
+	const result =
+		direction === "blender-to-unity"
+			? await transferBlenderToUnity({
+					objectNames: params.objectNames,
+					destination: params.destination,
+					name: params.name,
+					saveAfter: params.saveAfter,
+				})
+			: await transferUnityToBlender({
+					gameObjectNames: params.objectNames,
+					collectionName: params.collectionName,
+					flipUpAxis: params.flipUpAxis,
+					saveAfter: params.saveAfter,
+					preferSourceModels: params.preferSourceModels,
+				});
+	const scope = describeTransferScope({
+		direction,
+		objectNames: params.objectNames,
+		destination: params.destination,
+	});
+	return {
+		details: { ...result, scope, pair: pairKey(pair.source, pair.target) },
+		text: `Transferred: ${scope}\n\n${formatJsonResult(result)}`,
+	};
+}
+
+async function executeTransfer(
+	params: unknown,
+	signal: AbortSignal | undefined,
+	ctx: unknown,
+): Promise<{ content: { type: "text"; text: string }[]; details: Record<string, unknown> }> {
+	managerMode.markUsed();
+	const options = (params ?? {}) as TransferParams;
+	// A misspelled key is dropped silently, and the transfer then falls back to
+	// "everything" -- the most destructive default here. Cost of the check: three
+	// lines. Cost of skipping it: a call meant for one object moves every object.
+	const unknownKeys = Object.keys(options).filter((key) => !(TRANSFER_KEYS as readonly string[]).includes(key));
+	if (unknownKeys.length > 0) {
+		throw new Error(
+			`Unknown parameter(s): ${unknownKeys.map((key) => `"${key}"`).join(", ")}. Valid parameters are: ` +
+				`${TRANSFER_KEYS.join(", ")}. Objects are named with "objectNames" (or "nodePaths" for a Godot ` +
+				`scene), not "gameObjectNames". A misspelled key is rejected rather than ignored, because ignoring it ` +
+				`falls back to transferring the whole scene.`,
+		);
+	}
+	const pair = pairFromTransferParams(options);
+	const cwd = readCwd(ctx);
+	let outcome: TransferOutcome;
+	if (pair.source === "godot") {
+		outcome = await transferFromGodot(pair, options, cwd, signal);
+	} else if (pair.target === "godot") {
+		outcome = await transferIntoGodot(pair, options, cwd, signal);
+	} else {
+		outcome = await transferBlenderUnity(pair, options, signal);
+	}
+	return { content: [{ type: "text", text: outcome.text }], details: outcome.details };
+}
+
+const TRANSFER_TOOL_LABEL = "Inter-editor transfer";
+
 export default function unityBlender(pi: ExtensionAPI) {
 	// The binder is opt-in, like pi-unity-vrchat. Injecting transfer guidance on
 	// every turn of every session is noise in a conversation that may never
-	// mention Blender or Unity, and it competes for attention with whatever the
-	// user is actually doing. Mirrors pi-unity-vrchat's engaged flag.
+	// mention an editor, and it competes for attention with whatever the user is
+	// actually doing. Mirrors pi-unity-vrchat's engaged flag.
 	managerMode.install(pi);
 	lazyTools.install(pi);
+
 	pi.registerTool({
 		defaultActive: false,
-		name: "unity_blender_transfer",
-		label: "Unity / Blender transfer",
-		description:
-			"Transfer meshes and materials between a live Blender session and a live Unity Editor. " +
-			"Blender -> Unity exports FBX from Blender and imports it as a prefab in the Unity project; " +
-			"Unity -> Blender hands over the SOURCE model file Unity itself imported (an .fbx under " +
-			"Assets/), falling back to OBJ for meshes with no source file, and imports it into the open " +
-			".blend as a named collection. Prefer the source file: it carries the rig and material " +
-			"description, which OBJ cannot express. An FBX carries no sub-mesh selection, so the whole " +
-			"file comes across and the result names the extra parts. " +
-			"Both applications must already be running with their pi bridges loaded -- call unity_blender_status first. " +
-			"Material graphs are flattened to the exchange format; verify materials on the receiving side.",
+		name: "interconnect_transfer",
+		label: TRANSFER_TOOL_LABEL,
+		description: INTERCONNECT_TRANSFER_DESCRIPTION,
 		parameters: Type.Object({
-			direction: Type.Union(
-				[
-					Type.Literal("blender-to-unity"),
-					Type.Literal("unity-to-blender"),
-				],
-				{
-					description:
-						"Which way the geometry moves. 'blender-to-unity' exports from the open .blend into the open " +
-						"Unity project. 'unity-to-blender' exports from the active Unity scene into the open .blend.",
-				},
+			source: Type.Union([Type.Literal("blender"), Type.Literal("unity"), Type.Literal("godot")], {
+				description: "The editor the geometry comes FROM.",
+			}),
+			target: Type.Union([Type.Literal("blender"), Type.Literal("unity"), Type.Literal("godot")], {
+				description: "The editor the geometry goes TO. Must differ from source.",
+			}),
+			format: Type.Optional(
+				Type.Union(
+					[Type.Literal("gltf"), Type.Literal("glb"), Type.Literal("fbx"), Type.Literal("obj")],
+					{
+						description:
+							"Exchange format, when the pair has more than one. Omit for the pair's default: FBX for " +
+							"Blender<->Unity, GLB for Blender<->Godot, glTF for the Unity<->Godot pairs.",
+					},
+				),
 			),
-			objectNames: Type.Optional(
-				Type.Array(Type.String(), {
-					description:
-						"Blender object names (for blender-to-unity) or Unity GameObject names (for unity-to-blender) " +
-						"to limit the transfer to. Omit to use the current selection in the source application; when " +
-						"nothing is selected there, every mesh/root object is exported and the result says so.",
-				}),
-			),
-			destination: Type.Optional(
-				Type.String({
-					description:
-						"blender-to-unity only: folder inside Assets/ to import into, e.g. \"Assets/Art/Vehicles\". " +
-						"Ignored for the other direction.",
-				}),
-			),
-			name: Type.Optional(
-				Type.String({
-					description:
-						"blender-to-unity only: name for the resulting prefab. Defaults to the .fbx file name. Ignored for the other direction.",
-				}),
-			),
-			collectionName: Type.Optional(
-				Type.String({
-					description:
-						"unity-to-blender only: name of the Blender collection to gather the import under. " +
-						"Defaults to \"Pi_Imported\". Ignored for the other direction.",
-				}),
-			),
-			flipUpAxis: Type.Optional(
-				Type.Boolean({
-					description:
-						"unity-to-blender only: mirror the Y axis on import, so Unity's Y-up geometry sits " +
-						"sensibly in Blender's Z-up space. Baked into the mesh (vertices, normals and winding " +
-						"together) rather than left as a negative object scale, which Blender does not carry " +
-						"normals or winding through. Does NOT apply to source model files: FBX is Y-up like " +
-						"Unity and needs no flip. Defaults to true.",
-				}),
-			),
-			preferSourceModels: Type.Optional(
-				Type.Boolean({
-					description:
-						"unity-to-blender only: default true. Hand over the source model file Unity imported " +
-						"instead of re-exporting OBJ. Set false to force OBJ -- the only option for meshes with " +
-						"no source file, and an escape hatch when a specific FBX misbehaves. Ignored for the " +
-						"other direction.",
-				}),
-			),
-			saveAfter: Type.Optional(
-				Type.Boolean({
-					description:
-						"Save the .blend after the transfer. Defaults to true. Set false to keep the change " +
-						"reversible in the Editor's undo stack.",
-				}),
-			),
+			...OPTIONAL_PARAMETERS,
 		}),
 		// pi calls execute(toolCallId, params, signal, onUpdate, ctx). Taking
 		// (args, signal) silently binds the toolCallId STRING as args, so every
-		// field reads as undefined -- which surfaced as
-		// "Unknown transfer direction undefined" for a call that plainly
-		// passed one. tsc cannot catch this: the shape is a local type assertion.
+		// field reads as undefined -- which surfaced as "Unknown transfer
+		// direction undefined" for a call that plainly passed one.
 		async execute(
 			_toolCallId: string,
 			params: unknown,
 			signal?: AbortSignal,
 			_onUpdate?: unknown,
-			_ctx?: unknown,
+			ctx?: unknown,
 		) {
-			managerMode.markUsed();
-			const options = (params ?? {}) as {
-				direction: TransferDirection;
-				objectNames?: string[];
-				destination?: string;
-				name?: string;
-				collectionName?: string;
-				flipUpAxis?: boolean;
-				saveAfter?: boolean;
-				preferSourceModels?: boolean;
-			};
-
-			// The direction arrives from a model, so validate it explicitly rather
-			// than letting a typo fall through to the other leg.
-			if (!isTransferDirection(options.direction)) {
-				throw new Error(
-					`Unknown transfer direction ${JSON.stringify(options.direction)}. Use ` +
-						`${TRANSFER_DIRECTIONS.join(" or ")}.`,
-				);
-			}
-
-			// A misspelled key is otherwise dropped silently, and the transfer then
-			// falls back to "everything" -- which is the most destructive default
-			// here. Cost of this check: three lines. Cost of skipping it: a call
-			// meant for one object silently moves every object.
-			const KNOWN_KEYS = [
-				"direction",
-				"objectNames",
-				"destination",
-				"name",
-				"collectionName",
-				"flipUpAxis",
-				"saveAfter",
-				"preferSourceModels",
-			];
-			const unknownKeys = Object.keys(options as Record<string, unknown>).filter(
-				(key) => !KNOWN_KEYS.includes(key),
-			);
-			if (unknownKeys.length > 0) {
-				throw new Error(
-					`Unknown parameter(s): ${unknownKeys.map((key) => `"${key}"`).join(", ")}. ` +
-						`Valid parameters are: ${KNOWN_KEYS.join(", ")}. ` +
-						`Note that objects are selected with "objectNames" for BOTH directions -- ` +
-						`"gameObjectNames" is not a parameter. A misspelled key is rejected rather than ` +
-						`ignored, because ignoring it falls back to transferring the whole scene.`,
-				);
-			}
-
-			const preconditions = await checkTransferPreconditions(options.direction);
-			// Hard failures only: a missing CLI binary is a note, because both
-			// legs run inside an already-open application.
-			const hardProblems = preconditions.problems.filter(
-				(problem) => !problem.startsWith("Note:"),
-			);
-			if (hardProblems.length > 0) {
-				throw new Error(
-					`The transfer cannot start yet:\n- ${hardProblems.join("\n- ")}\n` +
-						`Run unity_blender_status for the full picture.`,
-				);
-			}
-
-			if (signal?.aborted) {
-				throw new Error("The transfer was aborted before it started.");
-			}
-			const result =
-				options.direction === "blender-to-unity"
-					? await transferBlenderToUnity({
-							objectNames: options.objectNames,
-							destination: options.destination,
-							name: options.name,
-							saveAfter: options.saveAfter,
-						})
-					: await transferUnityToBlender({
-							gameObjectNames: options.objectNames,
-							collectionName: options.collectionName,
-							flipUpAxis: options.flipUpAxis,
-							saveAfter: options.saveAfter,
-							preferSourceModels: options.preferSourceModels,
-						});
-			const scope = describeTransferScope({
-				direction: options.direction,
-				objectNames: options.objectNames,
-				destination: options.destination,
-			});
-
-			return {
-				content: [
-					{
-						type: "text",
-						text: `Transferred: ${scope}\n\n${formatJsonResult(result)}`,
-					},
-				],
-				details: { ...result, scope },
-			};
+			return executeTransfer(params, signal, ctx);
 		},
 	});
 
+	// The pre-hub name, kept as a working alias: prompts and skills in
+	// pi-blender and pi-unity name unity_blender_transfer, and a rename that
+	// breaks them mid-task is worse than two registrations. It differs only in
+	// accepting `direction`, which pairFromTransferParams translates.
 	pi.registerTool({
 		defaultActive: false,
-		name: "unity_blender_status",
-		label: "Unity / Blender bridge status",
-		description:
-			"Report whether the Blender and Unity pi bridges are alive, what each side currently has " +
-			"open (the saved .blend and its selection, the Unity project, active scene and selection), " +
-			"where each editor binary was found (env override, flatpak, Hub directory, or PATH -- " +
-			"neither is necessarily on PATH), which bridge is locked and for how long, which Blender " +
-			"instance this session shares, and every precondition not yet met for a transfer. " +
-			"Call this before a transfer instead of discovering a missing Editor after a long cold start.",
+		name: "unity_blender_transfer",
+		label: "Unity / Blender transfer (deprecated alias)",
+		description: LEGACY_TRANSFER_DESCRIPTION,
 		parameters: Type.Object({
-			direction: Type.Optional(
-				Type.Union([Type.Literal("blender-to-unity"), Type.Literal("unity-to-blender")], {
-					description:
-						"Optional: check preconditions for this specific direction. Omit to report the general state.",
-				}),
-			),
+			direction: Type.Union([Type.Literal("blender-to-unity"), Type.Literal("unity-to-blender")], {
+				description:
+					"Which way the geometry moves. 'blender-to-unity' exports from the open .blend into the open Unity " +
+					"project; 'unity-to-blender' exports from the active Unity scene into the open .blend.",
+			}),
+			...OPTIONAL_PARAMETERS,
 		}),
+		async execute(
+			_toolCallId: string,
+			params: unknown,
+			signal?: AbortSignal,
+			_onUpdate?: unknown,
+			ctx?: unknown,
+		) {
+			return executeTransfer(params, signal, ctx);
+		},
+	});
+
+	async function executeStatus(params: unknown) {
 		// Same signature bug as the transfer tool: the second parameter is the
 		// params object, not the toolCallId. This one read as "works" only
 		// because it ignores most of its input -- it silently never saw a
 		// `direction`, so `preconditions` was always null.
-		async execute(
-			_toolCallId: string,
-			params: unknown,
-			_signal?: AbortSignal,
-			_onUpdate?: unknown,
-			_ctx?: unknown,
-		) {
-			managerMode.markUsed();
-			const direction = (params as { direction?: TransferDirection } | undefined)?.direction;
+		managerMode.markUsed();
+		const direction = (params as { direction?: TransferDirection } | undefined)?.direction;
 			// Always compute the liveness and detection facts. Only the
 			// per-direction precondition checklist is optional -- defaulting
 			// liveness to `false` when `direction` is omitted would report both
@@ -559,6 +887,21 @@ export default function unityBlender(pi: ExtensionAPI) {
 			const [blender, unity] = await Promise.all([detectBlender(), detectUnity()]);
 			const blenderLock = readBridgeLock(getBlenderBridgeDir());
 			const unityLock = readBridgeLock(getUnityBridgeDir());
+
+			// Godot is not a bridge: its leg is a headless engine run over the
+			// project, so what matters is whether an engine can be reached and
+			// which project it would run. Reported separately from the bridges,
+			// because a Godot-sided pair is ready with no editor open at all.
+			const [godotDetection, godotEngine] = await Promise.all([detectGodot(), resolveGodotArgv()]);
+			const godotProject = findGodotProject(process.cwd());
+			const godot = {
+				detected: godotDetection,
+				engineArgv: godotEngine?.argv ?? null,
+				projectPath: godotProject?.projectPath ?? null,
+				projectFoundVia: godotProject?.how ?? null,
+				mainScene: godotProject ? readMainScene(godotProject.projectPath) : null,
+				ready: godotEngine !== null && godotProject !== null,
+			};
 
 			// The live session state, which is the part that was missing: bridges
 			// being up says nothing about what is open inside them. Each side is
@@ -611,16 +954,65 @@ export default function unityBlender(pi: ExtensionAPI) {
 				blenderSession,
 				unitySession,
 				busy: blenderLock !== null || unityLock !== null,
+				godot,
+				// Which pairs this build can carry, with the axis correction each one
+				// makes. A pair listed here may still have an unimplemented far half;
+				// that shows up in the transfer's own result, not in this table.
+				pairs: describeMatrix().split("\n"),
 				preconditions,
 				recommendation,
 			};
 
-			return {
-				content: [{ type: "text", text: formatJsonResult(result) }],
-				details: result,
-			};
-		},
+		return {
+			// "text" as const: the tool result type is a discriminated union, and a
+			// widened `string` here is the difference between a text result and a
+			// type error on every registration that shares this handler.
+			content: [{ type: "text" as const, text: formatJsonResult(result) }],
+			details: result,
+		};
+	}
+
+	const STATUS_DESCRIPTION =
+		"Report whether the Blender, Unity and Godot sides are reachable, what each live application currently has " +
+		"open (the saved .blend and its selection, the Unity project, active scene and selection, the Godot project " +
+		"Godot would run), where each editor binary was found (env override, flatpak, app bundle, Hub directory, or " +
+		"PATH -- none of them is necessarily on PATH), which bridge is locked and for how long, which Blender " +
+		"instance this session shares, which editor pairs this build can actually carry end to end, and every " +
+		"precondition not yet met for a transfer. A Godot-sided pair needs no open editor, so its readiness is " +
+		"reported separately from the two bridges. Call this before a transfer instead of discovering a missing " +
+		"Editor after a long cold start.";
+
+	const STATUS_PARAMETERS = Type.Object({
+		direction: Type.Optional(
+			Type.Union([Type.Literal("blender-to-unity"), Type.Literal("unity-to-blender")], {
+				description:
+					"Optional: check preconditions for this specific direction. Omit to report the general state.",
+			}),
+		),
 	});
+
+	for (const name of [...INTERCONNECT_TOOL_NAMES, ...LEGACY_TOOL_NAMES]) {
+		if (!name.endsWith("_status")) continue;
+		pi.registerTool({
+			defaultActive: false,
+			name,
+			label: name === "interconnect_status" ? "Inter-editor status" : "Unity / Blender bridge status (deprecated alias)",
+			description: STATUS_DESCRIPTION,
+			parameters: STATUS_PARAMETERS,
+			// Five parameters, like every other tool here: pi passes
+			// (toolCallId, params, signal, onUpdate, ctx), and a two-parameter
+			// execute binds the toolCallId STRING as params.
+			async execute(
+				_toolCallId: string,
+				params: unknown,
+				_signal?: AbortSignal,
+				_onUpdate?: unknown,
+				_ctx?: unknown,
+			) {
+				return executeStatus(params);
+			},
+		});
+	}
 
 	// Two-argument form: registerCommand(name, options). The object form does
 	// not exist -- pi keys the command by the first parameter, so passing a
