@@ -1,4 +1,4 @@
-# pi-unity-blender
+# pi-interplatform
 
 The interconnect: moves meshes and materials between **Blender**, **Unity** and
 **Godot** — Blender and Unity through their live pi bridges, Godot by running its
@@ -12,27 +12,27 @@ failure modes live in [docs/DESIGN.md](docs/DESIGN.md).
 
 | Tool | What it does |
 |---|---|
-| `interconnect_status` | who is reachable (both bridges plus the Godot engine and project), what each side has open, which pairs this build can carry, what is missing |
-| `interconnect_transfer` | move geometry/materials between any two of Blender, Unity and Godot — one pair per call |
-| `unity_blender_status` | deprecated alias of `interconnect_status` |
-| `unity_blender_transfer` | deprecated alias of `interconnect_transfer`, restricted to the Blender<->Unity pair |
+| `interplatform_status` | who is reachable (both bridges plus the Godot engine and project), what each side has open, which pairs this build can carry, what is missing |
+| `interplatform_transfer` | move geometry/materials between any two of Blender, Unity and Godot — one pair per call |
+| `interplatform_status` | deprecated alias of `interplatform_status` |
+| `interplatform_transfer` | deprecated alias of `interplatform_transfer`, restricted to the Blender<->Unity pair |
 
-The `/unity-blender` command engages the cross-application manager
-(`unity-blender-manager`), which routes to per-side skills and to
-`interconnect_transfer`. It is a sibling top-level manager, not a parent of
+The `/interplatform` command engages the cross-application manager
+(`interplatform-manager`), which routes to per-side skills and to
+`interplatform_transfer`. It is a sibling top-level manager, not a parent of
 the per-side managers: it holds all three extensions on its `extensions:`
 line, owns both build loops as well as what crosses between them, and is the
 manager to reach when a task touches both applications or moves geometry
 between them. The prompt deliberately contains no build procedure — it routes
 to the per-side skills (`unity-live-state`, `blender-modules`, `unity-csharp`,
-…) and to the `unity-blender-transfer` skill, which carry the loops and the
+…) and to the `interplatform-transfer` skill, which carry the loops and the
 failure modes. What stays in the prompt is what no single skill can own: the
-two-applications-at-once rules — one `interconnect_status` first, one
+two-applications-at-once rules — one `interplatform_status` first, one
 mutating operation at a time across BOTH bridges, a transfer is a step inside
 a build rather than a separate task, and the manager never authors or eyeballs
 anything.
 
-The `unity-blender-transfer` skill ships in `skills/` and is published through
+The `interplatform-transfer` skill ships in `skills/` and is published through
 a `resources_discover` hook added to `index.ts`. Without that hook the
 directory is invisible to pi: the skill would exist on disk and never load.
 
@@ -78,14 +78,17 @@ says what did not import it. A transfer INTO Godot takes `sourcePath`, so a
 running at all. Both are deliberate: a half transfer that reports success is
 worse than a refusal that hands you the file it produced.
 
-Still to do: the rename itself. The package name, the repo name and
-manager-core's install name (`unity-blender`) have to move together, because a
-consumer that resolves a stale install name silently loads nothing.
+This was `pi-unity-blender` until the Godot leg landed. The package name, the
+repo name and manager-core's install name (`interplatform`) moved together,
+because a consumer that resolves a stale install name silently loads nothing.
+The old tool names survive as aliases -- `unity_blender_transfer` and
+`unity_blender_status` still work, accepting `direction` where the hub accepts
+`source`/`target` -- so prompts written against them keep working.
 
 ## Install
 
 ```bash
-pi install npm:@luxuride-pi/unity-blender
+pi install npm:@luxuride-pi/interplatform
 ```
 
 It also needs the GPL bridge package, which carries the Blender-side Python for
@@ -101,7 +104,7 @@ default — so it is a clone (or `PI_BLENDER_BRIDGE_ASSETS_DIR` pointing at one)
 and the tools fail with the clone command in the message rather than a stack
 trace.
 
-The `unity-blender-manager` agent must also exist in `$PI_AGENT_DIR/agents`,
+The `interplatform-manager` agent must also exist in `$PI_AGENT_DIR/agents`,
 and it needs both side extensions installed for its `extensions:` line. The
 binder ships its agent templates, so install them once from the installed
 copy — from the binder's repo, not another extension's installer, which would
@@ -128,7 +131,7 @@ Transfer mechanics, staging, editor detection and per-tool behaviour:
 ## Releases
 
 Every release is both a **git tag** and an npm package. The package publishes
-as `@luxuride-pi/unity-blender` from the release workflow via npm trusted
+as `@luxuride-pi/interplatform` from the release workflow via npm trusted
 publishing (OIDC from GitHub Actions — no publish token exists anywhere).
 
 pi can also install this extension from a **git ref**: pi clones, checks out
@@ -139,9 +142,9 @@ build step and nothing to compile.
 ### Install a release
 
 ```bash
-pi install npm:@luxuride-pi/unity-blender@^<version>
+pi install npm:@luxuride-pi/interplatform@^<version>
 # or, pinned to a git tag:
-pi install git:github.com/luxuride-pi-extensions/pi-unity-blender@v<version>
+pi install git:github.com/luxuride-pi-extensions/pi-interplatform@v<version>
 ```
 
 ### Cut a release

@@ -39,7 +39,7 @@ const prompt = getManagerPrompt();
 
 // --- 1. the connector prompt, and its position ------------------------------
 
-const connectorAt = prompt.indexOf("You are the Unity-Blender MANAGER");
+const connectorAt = prompt.indexOf("You are the Interplatform MANAGER");
 check("connector prompt present", connectorAt >= 0);
 check("no frontmatter in connector", !prompt.includes("allowedAgents: blender-worker"));
 
@@ -110,7 +110,7 @@ if (sideExtensionMissing) {
 	process.env.PI_AGENT_DIR = join(PI_AGENT_DIR, "definitely-not-here");
 	const degraded = reload();
 	check("missing side names the failure", degraded.includes("could not be read from"), "a missing side section failed silently");
-	check("missing side still returns the connector", degraded.includes("You are the Unity-Blender MANAGER"));
+	check("missing side still returns the connector", degraded.includes("You are the Interplatform MANAGER"));
 	delete process.env.PI_AGENT_DIR;
 }
 

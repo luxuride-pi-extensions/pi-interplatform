@@ -295,7 +295,7 @@ check("the last VALID summary wins", (() => {
 // readBridgeLock: a lock that exists but does not parse is still a HELD lock.
 //
 // This is the same defect the unity repo had. readBridgeLock caught everything
-// and returned null on a parse failure, and unity_blender_status derives `busy`
+// and returned null on a parse failure, and interplatform_status derives `busy`
 // from `lock !== null` -- so a truncated lock, which is exactly what a process
 // killed mid-transfer leaves behind, was reported as "both bridges are reachable
 // and idle". The next transfer then serializes behind the corpse anyway, after

@@ -80,8 +80,8 @@ describe("the extension's registration", () => {
 		assert.deepEqual(
 			[...recorder.tools.keys()].sort(),
 			[
-				"interconnect_status",
-				"interconnect_transfer",
+				"interplatform_status",
+				"interplatform_transfer",
 				"unity_blender_status",
 				"unity_blender_transfer",
 			],
@@ -103,7 +103,7 @@ describe("the extension's registration", () => {
 		const recorder = recordingPi();
 		unityBlender(recorder.api);
 
-		const schema = recorder.tools.get("interconnect_transfer").parameters;
+		const schema = recorder.tools.get("interplatform_transfer").parameters;
 		const properties = schema.properties ?? {};
 		const editors = (key) => properties[key]?.anyOf?.map((s) => s.const) ?? [properties[key]?.const];
 		assert.deepEqual(editors("source"), ["blender", "unity", "godot"], "source must name every editor");
@@ -150,11 +150,11 @@ describe("the extension's registration", () => {
 		const recorder = recordingPi();
 		unityBlender(recorder.api);
 
-		const prompt = readFileSync(join(import.meta.dirname, "..", "agents", "unity-blender-manager.md"), "utf8");
+		const prompt = readFileSync(join(import.meta.dirname, "..", "agents", "interplatform-manager.md"), "utf8");
 		// Both families: the hub names AND the aliases, since a prompt may name
 		// either and a rename that leaves the prompt behind is the rot this test
 		// exists for.
-		const named = [...prompt.matchAll(/\b(?:unity_blender|interconnect)_[a-z_]+/g)].map((m) => m[0]);
+		const named = [...prompt.matchAll(/\b(?:interplatform|unity_blender)_[a-z_]+/g)].map((m) => m[0]);
 		assert.ok(named.length > 0, "the manager prompt names no tool at all");
 		for (const name of new Set(named)) {
 			assert.ok(recorder.tools.has(name), `the manager prompt names ${name}, which is not registered`);

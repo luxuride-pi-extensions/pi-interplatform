@@ -1,4 +1,4 @@
-# unity-blender design notes
+# interplatform design notes
 
 Material moved out of the README: requirements, transfer mechanics, the
 asymmetry between the two sides, development and test harnesses, and the
@@ -11,20 +11,20 @@ Both applications open, with their pi bridges loaded. That means:
 - `pi-blender` installed and the `.blend` open in Blender
 - `pi-unity-vrchat` installed and a project open in Unity
 
-Neither is a dependency of this extension. Call `interconnect_status` first —
+Neither is a dependency of this extension. Call `interplatform_status` first —
 it reports every unmet precondition at once, so you learn about the missing
 Editor *now* rather than after a two-minute cold start.
 
 ## Usage
 
 ```
-/unity-blender move the selected meshes from Blender into Assets/Art
+/interplatform move the selected meshes from Blender into Assets/Art
 ```
 
 or drive the tools directly:
 
-- `interconnect_transfer` — do the transfer
-- `interconnect_status` — who is alive, who is locked, what is missing
+- `interplatform_transfer` — do the transfer
+- `interplatform_status` — who is alive, who is locked, what is missing
 
 ---
 
@@ -79,13 +79,13 @@ version where an OBJ import cannot recover Unity's GameObject names (its OBJ
 importer has no equivalent of 4.x's `use_split_groups`), so they fall back to
 the file name there.
 
-Always verify materials on the receiving side. `interconnect_transfer` returns a
+Always verify materials on the receiving side. `interplatform_transfer` returns a
 `notes` array saying so in as many words; the counts in the result are the
 format's opinion of what fit, not proof it looks right.
 
 ## Staging
 
-Intermediate files live in `$XDG_CACHE_HOME/unity-blender/staging/<mkdtemp>`,
+Intermediate files live in `$XDG_CACHE_HOME/interplatform/staging/<mkdtemp>`,
 never inside a project or a `.blend` directory, and every staging dir is
 appended to `.transfers.log`. A failed transfer leaves nothing in your work.
 Each new transfer prunes directories older than 24 h, ten at a time and oldest
@@ -121,7 +121,7 @@ located the same way its own extension locates it for launching:
 | Blender | `$BLENDER_PATH` → macOS app bundle → `flatpak info --show-ref org.blender.Blender` → `PATH` |
 | Unity | `$UNITY_PATH` → macOS Hub → `$UNITY_HUB_PATH/Editor/<version>/Editor/Unity`, newest first → `PATH` |
 
-`interconnect_status` reports which route matched, so a "found" you did not
+`interplatform_status` reports which route matched, so a "found" you did not
 expect is explainable. A **not found** result is informational only: both legs
 run inside an already-open application, so a detected binary matters just for
 headless or CLI use. Detection never launches anything.
@@ -131,7 +131,7 @@ headless or CLI use. Detection never launches anything.
 For development from a clone (symlink install):
 
 ```bash
-ln -sfn "$PWD" ~/.pi/agent/extensions/unity-blender
+ln -sfn "$PWD" ~/.pi/agent/extensions/interplatform
 ```
 
 Two things the installer cannot do for you:
@@ -195,7 +195,7 @@ machine. Every variable the code reads, in the order it matters:
 | `UNITY_HUB_PATH` | `~/Unity/Hub` | Hub install root, searched newest-version-first. |
 | `PI_BLENDER_BRIDGE_DIR` | `$XDG_CACHE_HOME/pi-blender/bridge` | Blender request/response queue. |
 | `PI_UNITY_BRIDGE_DIR` | `$XDG_CACHE_HOME/pi-unity-vrchat/bridge` | Unity request/response queue. |
-| `PI_UNITY_BLENDER_STAGING_DIR` | `$XDG_CACHE_HOME/unity-blender/staging` | Transfer staging. **Keep this in the cache** — the Blender flatpak sandbox cannot read `/tmp`. |
+| `PI_UNITY_BLENDER_STAGING_DIR` | `$XDG_CACHE_HOME/interplatform/staging` | Transfer staging. **Keep this in the cache** — the Blender flatpak sandbox cannot read `/tmp`. |
 | `PI_UNITY_BLENDER_HEARTBEAT_STALE_MS` | `10000` | How old a bridge heartbeat may be before the bridge counts as dead. |
 | `PI_TODO_ENTRY` | `$PI_AGENT_DIR/npm/node_modules/@juicesharp/rpiv-todo/index.ts` | Install-time only. The one agent installed here names `todo` in its `tools:`, so a child gets a `todo` it can never call if the package is not in that npm tree. |
 
@@ -226,7 +226,7 @@ things hold that together, and none of them is the manager behaving itself:
    instead of the instance dir and reported the bridge dead while Blender was up
    one level down. Load order alone could cause it.
 
-`interconnect_status` reports the owner as `blenderInstance`:
+`interplatform_status` reports the owner as `blenderInstance`:
 
 ```json
 "blenderInstance": {

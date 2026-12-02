@@ -1,5 +1,5 @@
 /**
- * pi-unity-blender -- the binder extension.
+ * pi-interplatform -- the hub extension: geometry between Blender, Unity and Godot.
  *
  * This extension deliberately does NOT import pi-unity-vrchat or pi-blender.
  * The only thing the two applications have in common is the file-queue bridge
@@ -73,7 +73,7 @@ const TRANSFER_DIRECTIONS = ["blender-to-unity", "unity-to-blender"] as const;
 /**
  * The agents this manager may spawn.
  *
- * The `allowedAgents:` line in agents/unity-blender-manager.md (line 65) minus
+ * The `allowedAgents:` line in agents/interplatform-manager.md (line 65) minus
  * the manager itself, which is the one asking. That line is what pi offers the
  * session; this set is what the gate enforces, so the two must be edited
  * together — test/agent-rosters.mjs compares them and fails on drift.
@@ -83,7 +83,7 @@ const TRANSFER_DIRECTIONS = ["blender-to-unity", "unity-to-blender"] as const;
  * roster of one side's agents would refuse the half of the job this session
  * exists to do.
  */
-const UNITY_BLENDER_MANAGER_ROSTER = new Set([
+const INTERPLATFORM_MANAGER_ROSTER = new Set([
 	// Unity side.
 	"unity-worker",
 	"unity-critic",
@@ -102,7 +102,7 @@ const UNITY_BLENDER_MANAGER_ROSTER = new Set([
 	"blender-camera-aligner",
 	"blender-reference-describer",
 	// Both sides at once.
-	"unity-blender-reference-describer",
+	"interplatform-reference-describer",
 ]);
 
 function isTransferDirection(value: unknown): value is TransferDirection {
@@ -124,9 +124,9 @@ function formatJsonResult(value: unknown): string {
 const IMAGE_READ_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"]);
 
 /**
- * Manager mode, entered ONLY by the /unity-blender command.
+ * Manager mode, entered ONLY by the /interplatform command.
  *
- * It must not be set by a tool call. Calling `unity_blender_status` to answer a
+ * It must not be set by a tool call. Calling `interplatform_status` to answer a
  * one-line question is not the user asking for a build, and turning the session
  * into a delegating manager on that basis would block the user's own `write`
  * and `edit` without ever having been asked for it. The same rule pi-blender
@@ -148,7 +148,7 @@ const IMAGE_READ_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp",
 const managerMode = core.createManagerMode({
 	// The gate is deny-by-default, so this list is load-bearing: a tool absent
 	// here is REFUSED, and only the refusals below can let one through. It
-	// matches the `tools:` line in agents/unity-blender-manager.md (line 31),
+	// matches the `tools:` line in agents/interplatform-manager.md (line 31),
 	// which is what pi actually hands this session — see test/allowlists.mjs,
 	// which fails if the two drift.
 	allowedTools: [
@@ -189,8 +189,11 @@ const managerMode = core.createManagerMode({
 		// decide what to transfer. `unity_source_models` is included because
 		// choosing between the source file and a re-exported OBJ is this
 		// session's judgement, not a worker's.
-		"interconnect_status",
-		"interconnect_transfer",
+		"interplatform_status",
+		"interplatform_transfer",
+		// The pre-hub names, still registered as aliases, are allowed too: a
+		// prompt written against unity_blender_transfer would otherwise be
+		// refused by the very gate that is supposed to let a transfer through.
 		"unity_blender_status",
 		"unity_blender_transfer",
 		"unity_source_models",
@@ -224,13 +227,13 @@ const managerMode = core.createManagerMode({
 	// writer that walks straight past the write/edit refusal below. The two sides'
 	// agents are both here because a transfer genuinely needs both: the describer
 	// for the source, then a worker on whichever side is being edited.
-	agentRoster: [...UNITY_BLENDER_MANAGER_ROSTER],
+	agentRoster: [...INTERPLATFORM_MANAGER_ROSTER],
 	onGateMessage: (event) => {
 		if (event.toolName === "write" || event.toolName === "edit") {
 			return {
 				block: true,
 				reason:
-					"Manager role: do not author files. Blender bpy belongs to a `blender-worker` subagent and Unity C# to a `unity-worker`; spawn one with a compact brief (goal, object or GameObject names, acceptance criteria, workspace + module name) and read only its returned report. This session IS the manager — you were not handed a job to relay, and the subagents you spawn are the ones that do the work. If the file is unrelated to a transfer — project files, a config, a script of your own — say so and ask the user to run /unity-blender-exit, which lifts this gate.",
+					"Manager role: do not author files. Blender bpy belongs to a `blender-worker` subagent and Unity C# to a `unity-worker`; spawn one with a compact brief (goal, object or GameObject names, acceptance criteria, workspace + module name) and read only its returned report. This session IS the manager — you were not handed a job to relay, and the subagents you spawn are the ones that do the work. If the file is unrelated to a transfer — project files, a config, a script of your own — say so and ask the user to run /interplatform-exit, which lifts this gate.",
 			};
 		}
 		if (event.toolName === "read") {
@@ -286,8 +289,8 @@ function describeStatus(
 }
 
 const unityBlenderGuidance = [
-	"pi-unity-blender moves meshes and materials between a live Blender session and a live Unity Editor.",
-	"Both applications must already be open with their pi bridges loaded: check `unity_blender_status` first,",
+	"pi-interplatform moves meshes and materials between a live Blender session, a live Unity Editor, and a Godot project.",
+	"Both applications must already be open with their pi bridges loaded: check `interplatform_status` first,",
 	"and it reports exactly which side is missing rather than failing halfway through a transfer.",
 	"That status also carries the live session state of both sides -- `blenderSession` (saved .blend path,",
 	"isDirty, active object, selection) and `unitySession` (project path, active scene, selection) -- so one",
@@ -320,7 +323,7 @@ const unityBlenderGuidance = [
 // structural version had to be written by hand and it lied: it declared
 // `on` as `(event: string, handler: (...args: unknown[]) => unknown)`, so the
 // tool_call and before_agent_start handlers below got `unknown` events and
-// ctx, and the `ctx.ui.notify` call in /unity-blender-exit failed to typecheck
+// ctx, and the `ctx.ui.notify` call in /interplatform-exit failed to typecheck
 // because the invented command context had no `ui`. The dependency is already
 // in devDependencies, and pi-blender imports it the same way.
 /**
@@ -346,17 +349,24 @@ const unityBlenderGuidance = [
  * with the artifact path in hand rather than pretending, and `describeGap`
  * says which request is missing and where it would have to be added.
  */
-const INTERCONNECT_TOOL_NAMES = ["interconnect_transfer", "interconnect_status"] as const;
+const INTERPLATFORM_TOOL_NAMES = ["interplatform_transfer", "interplatform_status"] as const;
+/**
+ * The pre-hub names, KEPT AS LITERALS -- do not fold them into the array above.
+ * Prompts and skills in pi-blender and pi-unity name unity_blender_transfer, and
+ * a rename that breaks them mid-task is worse than two registrations. They are
+ * thin aliases: same handler, same options, only `direction` instead of
+ * `source`/`target`.
+ */
 const LEGACY_TOOL_NAMES = ["unity_blender_transfer", "unity_blender_status"] as const;
 /**
  * All four registrations are lazy: a session that never mentions an editor
  * should not carry four tool descriptions in its context. See pi-manager-core's
  * lazy-tools for the mechanism.
  */
-const LAZY_UNITY_BLENDER_TOOL_NAMES = [...INTERCONNECT_TOOL_NAMES, ...LEGACY_TOOL_NAMES];
+const LAZY_INTERPLATFORM_TOOL_NAMES = [...INTERPLATFORM_TOOL_NAMES, ...LEGACY_TOOL_NAMES];
 
 const lazyTools = core.createLazyToolGate({
-	toolNames: LAZY_UNITY_BLENDER_TOOL_NAMES,
+	toolNames: LAZY_INTERPLATFORM_TOOL_NAMES,
 	isEngaged: () => managerMode.isEngaged(),
 });
 
@@ -500,14 +510,14 @@ const INTERCONNECT_TRANSFER_DESCRIPTION =
 	"corrects the up axis and the handedness, Blender<->Godot only the up axis, and Unity<->Godot only the " +
 	"handedness. The result names what crossed, in counts, and says what did not. A pair that is only implemented on " +
 	"one side REFUSES rather than half-transferring, and the refusal names the exported file and the missing " +
-	"capability. Call interconnect_status first instead of discovering a cold-start delay mid-transfer.";
+	"capability. Call interplatform_status first instead of discovering a cold-start delay mid-transfer.";
 
 const LEGACY_TRANSFER_DESCRIPTION =
-	"Deprecated alias of interconnect_transfer for the Blender<->Unity pair, kept so prompts written against " +
-	"unity_blender_transfer keep working. It accepts `direction` instead of `source`/`target` and nothing else " +
+	"Deprecated alias of interplatform_transfer for the Blender<->Unity pair, kept so prompts written against " +
+	"interplatform_transfer keep working. It accepts `direction` instead of `source`/`target` and nothing else " +
 	"changes: Blender -> Unity exports FBX from Blender and imports it as a prefab in the Unity project; Unity -> " +
 	"Blender hands over the source model file Unity itself imported (an .fbx under Assets/), falling back to OBJ for " +
-	"meshes with no source file. New work should call interconnect_transfer.";
+	"meshes with no source file. New work should call interplatform_transfer.";
 
 /** Which far side lacks which request, said precisely enough to act on. */
 function describeGap(pair: TransferPair, artifactPath: string): string {
@@ -727,7 +737,7 @@ async function transferBlenderUnity(
 	const hardProblems = preconditions.problems.filter((problem) => !problem.startsWith("Note:"));
 	if (hardProblems.length > 0) {
 		throw new Error(
-			`The transfer cannot start yet:\n- ${hardProblems.join("\n- ")}\nRun interconnect_status for the full picture.`,
+			`The transfer cannot start yet:\n- ${hardProblems.join("\n- ")}\nRun interplatform_status for the full picture.`,
 		);
 	}
 	if (signal?.aborted) {
@@ -803,7 +813,7 @@ export default function unityBlender(pi: ExtensionAPI) {
 
 	pi.registerTool({
 		defaultActive: false,
-		name: "interconnect_transfer",
+		name: "interplatform_transfer",
 		label: TRANSFER_TOOL_LABEL,
 		description: INTERCONNECT_TRANSFER_DESCRIPTION,
 		parameters: Type.Object({
@@ -991,12 +1001,12 @@ export default function unityBlender(pi: ExtensionAPI) {
 		),
 	});
 
-	for (const name of [...INTERCONNECT_TOOL_NAMES, ...LEGACY_TOOL_NAMES]) {
+	for (const name of [...INTERPLATFORM_TOOL_NAMES, ...LEGACY_TOOL_NAMES]) {
 		if (!name.endsWith("_status")) continue;
 		pi.registerTool({
 			defaultActive: false,
 			name,
-			label: name === "interconnect_status" ? "Inter-editor status" : "Unity / Blender bridge status (deprecated alias)",
+			label: name === "interplatform_status" ? "Inter-editor status" : "Unity / Blender bridge status (deprecated alias)",
 			description: STATUS_DESCRIPTION,
 			parameters: STATUS_PARAMETERS,
 			// Five parameters, like every other tool here: pi passes
@@ -1027,9 +1037,9 @@ export default function unityBlender(pi: ExtensionAPI) {
 	// silently dropped mid-build. What stays here is the binder's own text: the
 	// opening task, and the autocomplete examples.
 	core.registerEngageCommand(pi, {
-		name: "unity-blender",
+		name: "interplatform",
 		description: "Transfer meshes and materials between a live Blender session and a live Unity Editor.",
-		// No usage notice: a bare /unity-blender is meaningful here, not a
+		// No usage notice: a bare /interplatform is meaningful here, not a
 		// mistake. It opens by asking for status, because a transfer cannot
 		// start before anyone knows which application is actually reachable.
 		onEngage: () => {
@@ -1053,8 +1063,8 @@ export default function unityBlender(pi: ExtensionAPI) {
 						},
 					],
 		fallbackTask:
-			"/unity-blender I want to move geometry between Blender and Unity. Start by calling " +
-			"unity_blender_status so we know which applications are actually reachable, then tell me " +
+			"/interplatform I want to move geometry between Blender and Unity. Start by calling " +
+			"interplatform_status so we know which applications are actually reachable, then tell me " +
 			"what you can do and what you need from me before transferring anything.",
 	});
 
@@ -1063,20 +1073,20 @@ export default function unityBlender(pi: ExtensionAPI) {
 	// unreachable-feature failure as the unregistered unity_capture_view tool.
 	pi.on("resources_discover", () => ({ skillPaths: [getBundledSkillsDir()] }));
 
-	// /unity-blender-exit lifts the manager gate without ending the session or
+	// /interplatform-exit lifts the manager gate without ending the session or
 	// touching the tools. Without it a session that interleaves a transfer with
 	// writing a file of its own stays restricted until /new.
 	core.registerExitCommand(pi, {
-		name: "unity-blender-exit",
+		name: "interplatform-exit",
 		description: "Leave transfer manager mode — lift the write/edit/image gate (keeps the session and the tools)",
 		onExit: () => managerMode.clearGate(),
 		notEngagedMessage: "Not in transfer manager mode — nothing to exit.",
 		exitedMessage:
-			"Left transfer manager mode. The unity_blender_* tools, /unity-blender and the skills are still available; run /unity-blender to re-enter.",
+			"Left transfer manager mode. The interplatform_* tools, /interplatform and the skills are still available; run /interplatform to re-enter.",
 	});
 
 	// A new session is a fresh start: the binder goes back to silent until the
-	// user runs /unity-blender or a unity_blender_* tool again, and so does the
+	// user runs /interplatform or an interplatform_* tool again, and so does the
 	// gate — a session that ends must not leave the next one restricted. A
 	// /reload is not a new session and keeps both; see createManagerMode's
 	// reset().
@@ -1099,7 +1109,7 @@ export default function unityBlender(pi: ExtensionAPI) {
 	// and are therefore named as options:
 	//
 	//  - `staticContent`, because there is nothing to prefetch. This manager's
-	//    live state arrives from ONE `unity_blender_status` call that reports
+	//    live state arrives from ONE `interplatform_status` call that reports
 	//    both sides, and the guidance tells the manager to make exactly that
 	//    call. Fetching a second time would spend a bridge round trip restating
 	//    what a tool call is about to return anyway.
@@ -1110,8 +1120,8 @@ export default function unityBlender(pi: ExtensionAPI) {
 	pi.on(
 		"before_agent_start",
 		core.createContextInjection({
-			section: "unity_blender_manager",
-			customType: "unity_blender_context",
+			section: "interplatform_manager",
+			customType: "interplatform_context",
 			shouldInject: () => managerMode.isEngaged(),
 			getPrompt: getManagerPrompt,
 			staticContent: unityBlenderGuidance,

@@ -96,7 +96,7 @@ export function isBridgeAlive(bridgeDir: string): boolean {
  * Reads a bridge lock without mutating it.
  *
  * A lock file that exists but does not parse is still a HELD lock, so it must
- * not collapse to null: `unity_blender_status` derives "busy" from this, and
+ * not collapse to null: `interplatform_status` derives "busy" from this, and
  * reporting idle while a transfer is in flight is exactly the wrong answer -- the
  * caller would then start a second transfer against the same live editor, and
  * both bridges serialize their requests anyway. A truncated lock is what a
@@ -152,7 +152,7 @@ export async function acquireBridgeLock(
 				fd,
 				JSON.stringify({
 					pid: process.pid,
-					label: options.label ?? "unity-blender request",
+					label: options.label ?? "interplatform request",
 					acquiredAt: new Date().toISOString(),
 				}),
 			);

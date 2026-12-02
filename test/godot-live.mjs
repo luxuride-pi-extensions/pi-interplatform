@@ -108,7 +108,7 @@ test("a scene exports to glTF and the engine can read it back", { ...SKIP }, asy
 test("a Godot source exports through the tool, then says what it could not import", { ...SKIP }, async () => {
 	makeProject();
 	const tools = await loadTools();
-	const transfer = tools.get("interconnect_transfer");
+	const transfer = tools.get("interplatform_transfer");
 	const outPath = join(WORK, "tool-export.glb");
 	const result = await transfer.execute(
 		"call-1",
@@ -127,7 +127,7 @@ test("a Godot source exports through the tool, then says what it could not impor
 
 test("a Godot target with no file to import refuses before running anything", { ...SKIP }, async () => {
 	const tools = await loadTools();
-	const transfer = tools.get("interconnect_transfer");
+	const transfer = tools.get("interplatform_transfer");
 	await assert.rejects(
 		() => transfer.execute("call-2", { source: "blender", target: "godot", godotProject: PROJECT }, undefined, undefined, { cwd: WORK }),
 		/no glTF export request yet/,
@@ -138,7 +138,7 @@ test("a Godot target with no file to import refuses before running anything", { 
 test("the legacy alias reaches the same Godot leg", { ...SKIP }, async () => {
 	makeProject();
 	const tools = await loadTools();
-	const legacy = tools.get("unity_blender_transfer");
+	const legacy = tools.get("interplatform_transfer");
 	await assert.rejects(
 		() => legacy.execute("call-3", { direction: "blender-to-godot" }, undefined, undefined, { cwd: WORK }),
 		/Unknown transfer direction/,

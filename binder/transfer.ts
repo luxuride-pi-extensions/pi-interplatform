@@ -169,7 +169,7 @@ export async function checkTransferPreconditions(
  * Read the live Blender session: which .blend is open, whether it has unsaved
  * changes, and what is selected.
  *
- * Exported, not private, because `unity_blender_status` needs the same three
+ * Exported, not private, because `interplatform_status` needs the same three
  * facts and a second implementation would drift. The isDirty flag matters here
  * specifically: only what is SAVED crosses a transfer, so an open dirty .blend
  * is a request that would silently export stale geometry.
@@ -734,7 +734,7 @@ export async function transferUnityToBlender(
 	if (steps.length === 0) {
 		throw new Error(
 			"Nothing to transfer: the selection resolved to neither a source model file nor a mesh with " +
-				"no source file. Check unity_blender_status, and that the named objects still exist in the " +
+				"no source file. Check interplatform_status, and that the named objects still exist in the " +
 				"open scene.",
 		);
 	}

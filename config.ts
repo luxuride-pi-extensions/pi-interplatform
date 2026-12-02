@@ -1,5 +1,5 @@
 /**
- * Path resolution for the unity-blender binder.
+ * Path resolution for the interplatform hub.
  *
  * The binder is a *separate* extension on purpose: it must be installable
  * without either pi-blender or pi-unity-vrchat's TypeScript internals, and
@@ -8,7 +8,7 @@
  * publish them, and talks to both queues with its own small client.
  */
 
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,7 +28,7 @@ import { loadManagerCore } from "./manager-core.js";
 const core = loadManagerCore();
 
 const EXTENSION_DIR = resolve(dirname(fileURLToPath(import.meta.url)));
-const APP_NAME = "unity-blender";
+const APP_NAME = "interplatform";
 
 /** Bundled skills, published to pi through the resources_discover hook. */
 export function getBundledSkillsDir(): string {
@@ -38,7 +38,7 @@ export function getBundledSkillsDir(): string {
 /**
  * The manager's own prompt, as a system-prompt section.
  *
- * /unity-blender does not spawn a manager: the command session IS the
+ * /interplatform does not spawn a manager: the command session IS the
  * manager, so its progress and todos are the ones the user is watching. The
  * prompt therefore has to reach the session that ran the command, and
  * `before_agent_start` is the only route -- pi's RegisteredCommand has no way
@@ -64,8 +64,8 @@ export function getBundledSkillsDir(): string {
  */
 export function getManagerPrompt(): string {
 	return core.composeManagerPrompt({
-		connectorPath: join(EXTENSION_DIR, "agents", "unity-blender-manager.md"),
-		connectorRole: "unity-blender manager",
+		connectorPath: join(EXTENSION_DIR, "agents", "interplatform-manager.md"),
+		connectorRole: "interplatform manager",
 		sides: SIDE_MANAGER_PROMPTS,
 	});
 }
@@ -86,8 +86,36 @@ const SIDE_MANAGER_PROMPTS = [
 		// brief cheap to act on.
 		extra: join("blender", "agents", "exchange.md"),
 	},
-	{ label: "Unity side", extension: "pi-unity-vrchat", primary: join("unity", "agents", "unity-manager.md"), extra: null },
+	{
+		label: "Unity side",
+		extension: "pi-unity-vrchat",
+		// The Unity extension's PACKAGE is pi-unity-vrchat, but the directory it
+		// installs under has been both `pi-unity-vrchat` and `pi-unity` -- and
+		// pi's own resolver probes several names for the same reason. Reading
+		// only one of them made every Unity-side read fail on a machine where the
+		// extension was installed under the other, which surfaced as "a side
+		// prompt failed to load" in a session that was otherwise fine.
+		extensionDir: findUnityExtensionDir(),
+		primary: join("unity", "agents", "unity-manager.md"),
+		extra: null,
+	},
 ] as const;
+
+/**
+ * The installed Unity extension directory, whichever name it landed under.
+ *
+ * Probed by looking for the file that will actually be read, not by checking
+ * that the directory exists: an empty leftover directory would otherwise win and
+ * report the prompt as missing.
+ */
+function findUnityExtensionDir(): string | undefined {
+	for (const name of ["pi-unity-vrchat", "pi-unity"]) {
+		const dir = core.getInstalledExtensionDir(name);
+		if (existsSync(join(dir, "unity", "agents", "unity-manager.md"))) return dir;
+	}
+	// undefined, not null: the core's ManagerPromptSide says "no override".
+	return undefined;
+}
 
 /**
  * The two side manager prompts, in full, each under a provenance header.
@@ -136,7 +164,7 @@ const ENV_BLENDER_INSTANCE_ID = "PI_BLENDER_INSTANCE_ID";
  * addressing: `PI_BLENDER_INSTANCE_ID` already makes every process in the
  * tree resolve one shared bridge dir, so a subagent addresses the root's
  * Blender whether or not anything records who owns it. This var records that
- * fact, so `unity_blender_status` can say "Blender instance a1b2…, owned by the
+ * fact, so `interplatform_status` can say "Blender instance a1b2…, owned by the
  * root session, shared by N subagents" instead of leaving the user to infer
  * from a path whether a second window is theirs or a stranger's.
  *
@@ -248,7 +276,7 @@ export interface BlenderInstanceOwnership {
  * Reported rather than merely enforced, because the failure this exists to
  * prevent is invisible when it happens: a second window appears, both poll the
  * same dir, and which one answered a request is a race. Naming the owner in
- * `unity_blender_status` turns "is that second Blender mine?" into a comparison
+ * `interplatform_status` turns "is that second Blender mine?" into a comparison
  * of two ids.
  */
 export function describeBlenderInstanceOwnership(): BlenderInstanceOwnership {
@@ -269,9 +297,9 @@ export function describeBlenderInstanceOwnership(): BlenderInstanceOwnership {
  * `<root>/<instance-id>`; the Blender it launches polls that subdir, not the
  * root. Resolving the root alone looked for a heartbeat in a directory no
  * Blender ever writes to. The symptom was specific and misleading:
- * `unity_blender_status` reported the Blender bridge DEAD and advised not to
+ * `interplatform_status` reported the Blender bridge DEAD and advised not to
  * transfer, while Blender was up, serving this very session, in the subdir one
- * level down -- and `unity_blender_transfer` would then have written a request
+ * level down -- and `interplatform_transfer` would then have written a request
  * into the root and waited out the full cold-start timeout for a poller that did
  * not exist.
  *

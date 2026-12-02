@@ -59,7 +59,7 @@ jobs:
         with:
           node-version: 22
 
-      # pi-unity-blender's three binder scripts ARE that package's product --
+      # pi-interplatform's three binder scripts ARE that package's product --
       # they are what moves meshes between a live Blender and a live Unity --
       # and they are Python files named in `files`. Nothing in CI can execute
       # them: test/binder-scripts.test.mjs needs a real Blender build that
@@ -168,7 +168,7 @@ jobs:
       # The corollary is that a repo-specific check keys on something that
       # EXISTS rather than on the package name: the Python block below is
       # written so that three repos skip it and one runs it, and a block keyed
-      # on `pkg.name == "pi-unity-blender"` would be correct today and wrong
+      # on `pkg.name == "pi-interplatform"` would be correct today and wrong
       # the day a fifth repo ships Python.
       #
       # There is still no sync check keeping the four copies equal. That is a
@@ -339,12 +339,12 @@ jobs:
             const SKILL_DIRS = {
               "pi-blender": ["blender/skills"],
               "pi-unity-vrchat": ["unity/skills"],
-              "pi-unity-blender": ["skills"],
+              "pi-interplatform": ["skills"],
             };
             const MODULE_DIRS = {
               "pi-blender": ["blender/"],
               "pi-unity-vrchat": ["unity/"],
-              "pi-unity-blender": ["binder/"],
+              "pi-interplatform": ["binder/"],
               "pi-manager-core": ["shared/"],
             };
             const runtime = [

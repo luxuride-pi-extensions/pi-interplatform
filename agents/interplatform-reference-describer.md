@@ -1,5 +1,5 @@
 ---
-name: unity-blender-reference-describer
+name: interplatform-reference-describer
 description: Reference describer — reads a reference IMAGE and reports what it depicts, for a task that crosses between a live Blender session and a live Unity Editor. Use when a reference image needs to become a brief, or when a supplied caption must be checked rather than trusted. Never sees a render, and never scores anything.
 tools: read, ls, find, contact_supervisor
 # No `extensions:` on purpose. This agent needs no extension tool -- `read` is

@@ -227,16 +227,16 @@ jobs:
       # with 404 on a package that was never published.
       - name: install the extensions and this repository
         run: |
-          # NOT pi-unity-blender: this repository's own checkout IS
-          # projects/pi-unity-blender. Naming it here as well made the loop
-          # `cd projects/pi-unity-blender` in a shell whose working directory
+          # NOT pi-interplatform: this repository's own checkout IS
+          # projects/pi-interplatform. Naming it here as well made the loop
+          # `cd projects/pi-interplatform` in a shell whose working directory
           # was the workspace root, and the runner reported
-          # `cd: projects/pi-unity-blender: No such file or directory` -- the
+          # `cd: projects/pi-interplatform: No such file or directory` -- the
           # path is relative, so it only resolves from the root.
           for repo in pi-blender pi-unity-vrchat; do
             (cd "projects/$repo" && npm ci --legacy-peer-deps)
           done
-          # This repository IS projects/pi-unity-blender, so it needs the same
+          # This repository IS projects/pi-interplatform, so it needs the same
           # install from the workspace root rather than through the loop above.
           # Omitting it was not caught by the typecheck passing, because
           # `tsc --noEmit` reads `compilerOptions.types: ["node"]` against
@@ -255,7 +255,7 @@ jobs:
       # missing section rather than as a load failure.
       #
       # The names are the ones pi installs under, which are not the repo names:
-      # the binder extension is "unity-blender", and pi's own resolver probes
+      # the binder extension is "interplatform", and pi's own resolver probes
       # both "manager-core" and "pi-manager-core" when a consumer looks for it.
       - name: link the extensions into an agent dir
         run: |
@@ -265,7 +265,7 @@ jobs:
           ln -s "$w/pi-unity-vrchat"         "$agent/pi-unity-vrchat"
           ln -s "$w/pi-blender"       "$agent/pi-blender"
           ln -s "$w/pi-manager-core"  "$agent/manager-core"
-          ln -s "$w/pi-unity-blender" "$agent/unity-blender"
+          ln -s "$w/pi-interplatform" "$agent/interplatform"
 
       # The binder templates are Blender Python -- GPL-3.0-or-later, in the
       # bridge package rather than in this MIT package -- so the suite needs a

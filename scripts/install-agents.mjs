@@ -80,7 +80,7 @@ function resolveInstalledExtensionDir(name) {
 // blender_scene_info in tools: while pi-blender is absent from this list
 // leaves the child holding a verification tool that no extension provides.
 const extensionDirs = [
-	resolveInstalledExtensionDir("unity-blender"),
+	resolveInstalledExtensionDir("interplatform"),
 	resolveInstalledExtensionDir("pi-unity-vrchat"),
 	resolveInstalledExtensionDir("pi-blender"),
 ]
@@ -89,7 +89,7 @@ const extensionDirs = [
 	.filter((dir) => existsSync(dir));
 
 const targets = [
-	// `unity-blender-manager.md` is deliberately NOT here. The /unity-blender
+	// `interplatform-manager.md` is deliberately NOT here. The /interplatform
 	// command session IS the manager, so there is nothing to install: a
 	// spawnable copy would be a second manager whose prompt drifts from the
 	// one the user is actually watching. config.ts getManagerPrompt() reads
@@ -98,7 +98,7 @@ const targets = [
 	// Reads reference images with `read` and needs no extension tool, so it
 	// declares no `extensions:` line. It is listed here so the installer
 	// owns the copy; the stamp is a no-op on a file with nothing to stamp.
-	{ file: "unity-blender-reference-describer.md", extensionDir: extensionDirs.join(", ") },
+	{ file: "interplatform-reference-describer.md", extensionDir: extensionDirs.join(", ") },
 ];
 
 const write = process.argv.includes("--write");
@@ -110,14 +110,21 @@ const todoEntry = resolveTodoEntry();
  * Files this repo used to install and no longer does.
  *
  * Deleting them is part of installing, not a chore alongside it. The point of
- * the change is that no spawnable `unity-blender-manager` exists any more --
+ * the change is that no spawnable `interplatform-manager` exists any more --
  * and an installer that only ever adds files would leave the previously
  * installed copy sitting in ~/.pi/agent/agents forever, where it stays fully
  * spawnable and fully out of date. The failure is silent and nasty: the user
  * watches the todos in the command session while a stale shadow manager sits
  * there waiting to be spawned, and the two prompts disagree.
  */
-const retired = ["unity-blender-manager.md"];
+// Both pre-rename names: an upgrade that only adds files would otherwise leave
+// a spawnable `unity-blender-manager` (the shadow manager this file exists to
+// prevent) and its reference-describer behind.
+const retired = [
+	"interplatform-manager.md",
+	"unity-blender-manager.md",
+	"unity-blender-reference-describer.md",
+];
 
 for (const { file, extensionDir } of targets) {
 	const source = join(TEMPLATES, file);
@@ -178,7 +185,7 @@ for (const file of retired) {
 		continue;
 	}
 	unlinkSync(destination);
-	console.log(`removed ${destination} (no longer installed; the /unity-blender session is the manager)`);
+	console.log(`removed ${destination} (no longer installed; the /interplatform session is the manager)`);
 }
 
 if (!write) {
